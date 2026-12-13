@@ -1,0 +1,24 @@
+# Changelog
+
+## 0.1.0 (first working version)
+
+The first version. A RAW and JPG editing and grading station for Linux.
+
+- Opens RW2 (Panasonic Lumix) and DNG, plus JPEG, PNG and TIFF. Other LibRaw formats are
+  switched on but untested.
+- Non-destructive: edits are saved beside the photo as `<photo>.phph`; the original is never written.
+- Light (exposure, contrast, highlights, shadows, whites, blacks), colour (relative
+  temperature and tint, vibrance, saturation), HSL in eight bands, a monotone-cubic tone
+  curve, lift / gamma / gain colour wheels, .cube LUTs (1D and 3D) with a strength
+  slider, sharpen, clarity, noise reduction, vignette, rotate and flip.
+- Filmstrip with embedded-JPEG thumbnails, before/after, clipping overlay, histogram,
+  100% zoom, undo/redo, copy/paste a look across selected photos, look files.
+- Export to JPEG, 16-bit PNG and 16-bit TIFF (sRGB), with optional resize; metadata is
+  copied when `exiftool` is installed.
+- **V-Log input**: mark a photo as Panasonic V-Log / V-Gamut (Input section) and it is decoded to
+  ordinary light before grading. Curve checked against Panasonic's published reference points.
+  V-Gamut colours outside sRGB are clipped for now.
+- RAWs open with an automatic baseline exposure (kept apart from the Exposure slider).
+
+Not in this version: crop, masks, GPU processing, AI models, batch export. See
+[docs/ROADMAP.md](docs/ROADMAP.md) for what's next and why.

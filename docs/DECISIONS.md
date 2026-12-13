@@ -1,0 +1,29 @@
+# Decisions, and why
+
+Newest decisions go at the bottom of each section. If you change one, say why here.
+
+## Product
+
+- **RW2 first.** The gap this fills is Lumix RW2 support on Linux. DNG comes free with it. Other LibRaw formats are switched on but labelled untested until someone checks their colours on real files.
+- **Non-destructive, sidecar `.phph`.** Originals are never written. JSON, readable, tolerant on load (unknown keys ignored, bad values fall back to defaults) so an old file never crashes a newer version.
+- **A fixed pipeline order** (see `core/pipeline.py`). The same slider must always mean the same thing, so the order isn't user-editable.
+- **Linear-light editing.** Exposure and white balance act on scene-linear light; the display-referred tools (curves, HSL, wheels, LUT) act after sRGB encoding, where .cube LUTs expect to be applied.
+- **RAW baseline exposure kept out of the sliders.** Linear RAW is dark. An automatic, quarter-stop-rounded baseline is applied at load so the Exposure slider starts at 0 on a sensible picture. Cost: it's a hidden number. It's shown in the status bar.
+- **Relative temperature/tint, not Kelvin.** Real Kelvin needs per-camera matrices. Honest relative sliders beat a fake Kelvin readout.
+- **V-Log is an input setting, not a LUT.** It's a per-photo property of the file, so it lives outside the "look" (copy/paste look doesn't carry it). The curve is Panasonic's published formula; the V-Gamut matrix is computed from the published primaries and tested (white stays white).
+- **Working space is still sRGB primaries.** V-Gamut colours outside it clip. A wide-gamut working space would touch every stage and every LUT; it's a deliberate later step, not an oversight.
+
+## Technology
+
+- **PySide6 (Qt 6), LGPL.** Licence-compatible with GPL-3, good colour/GUI tooling, ships as wheels.
+- **rawpy / LibRaw** for RAW decoding. The wheel has no GPL demosaic packs, so AMaZE is unavailable; DHT is used for full decodes and AHD for the fast half-size one.
+- **opencv-python-headless**, not opencv-python: the full wheel bundles its own Qt and fights PySide6's.
+- **CPU pipeline for 0.1.** numpy + OpenCV, optimised where profiling showed it mattered (tone-curve table lookup, LUT trilinear in flat planes). A GPU pipeline is the roadmap's big item and needs a design of its own.
+- **Phosphor Icons via qtawesome (`ph.` prefix)**, as asked. Icon names are validated by `tests/test_icons.py` so a bad name can't ship.
+
+## Safety and privacy
+
+- **No network code.** Nothing phones home. See PRIVACY.md.
+- **LUT names from sidecars can't escape the library folder.** A hostile `.phph` can't make the app read another path.
+- **Exports never overwrite the original** and are written atomically through a `.partial` file.
+- **AI models (later): ONNX and safetensors only, never pickle.** Pickle files can run code when loaded. See AI-MODELS.md.

@@ -1,0 +1,772 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Dennis Godowsky
+"""The main window: filmstrip, picture, edit panel, and the glue between them."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+
+import numpy as np
+from PySide6.QtCore import QSettings, QSize, Qt, QThreadPool, QTimer
+from PySide6.QtGui import QAction, QActionGroup, QIcon, QKeySequence, QPixmap, QShortcut
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import APP_NAME, __version__
+from ..core import loader, pipeline
+from ..core.edits import EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
+from . import icons, theme
+from .dialogs import ExportDialog
+from .panels import EditPanel
+from .tasks import ExportTask, LoadTask, RenderController, ThumbTask, to_qimage
+from .view import ImageView
+
+ASSETS = Path(__file__).resolve().parent.parent / "assets"
+PREVIEW_EDGES = [("Fast · 1600 px", 1600), ("Balanced · 2560 px", 2560), ("Sharp · 3840 px", 3840)]
+
+
+def _natural_key(p: str):
+    return [int(t) if t.isdigit() else t.lower() for t in re.split(r"(\d+)", os.path.basename(p))]
+
+
+def app_icon() -> QIcon:
+    return QIcon(str(ASSETS / "phosphor-photo.svg"))
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle(APP_NAME)
+        self.setWindowIcon(app_icon())
+        self.setAcceptDrops(True)
+        self.resize(1480, 920)
+        self.settings = QSettings("Cate-Tech", "phosphor-photo")
+
+        # ---- document state
+        self.path: str | None = None
+        self.half: loader.LoadedImage | None = None
+        self.full: loader.LoadedImage | None = None
+        self.state = EditState()
+        self.undo_stack: list[EditState] = []
+        self.redo_stack: list[EditState] = []
+        self._gesture_base: EditState | None = None
+        self._look: EditState | None = None
+        self.folder_files: list[str] = []
+        self._folder_token = 0
+        self.show_original = False
+        self.clip_overlay = False
+        try:
+            edge = int(self.settings.value("preview_edge", 2560))
+        except (TypeError, ValueError):
+            edge = 2560
+        self.preview_edge = edge if edge in dict(PREVIEW_EDGES).values() else 2560  # ignore a stale or hand-edited value
+        self._preview_cache: tuple | None = None
+        self._last_preview: np.ndarray | None = None
+        self._showing_full = False
+        self._t_request = 0.0
+        self._save_warned = False
+
+        # ---- workers
+        self.render_preview = RenderController(self)
+        self.render_preview.result.connect(self._on_preview)
+        self.render_preview.failed.connect(self._on_render_failed)
+        self.render_full = RenderController(self)
+        self.render_full.result.connect(self._on_full_render)
+        self.render_full.failed.connect(self._on_render_failed)
+        self.pool = QThreadPool(self)
+        self.pool.setMaxThreadCount(1)
+        self.thumb_pool = QThreadPool(self)
+        self.thumb_pool.setMaxThreadCount(2)
+        self._tasks: list = []  # keep runnables (and their signals) alive while they work
+
+        self._settle = QTimer(self, singleShot=True, interval=450)
+        self._settle.timeout.connect(self._render_full_if_needed)
+        self._save_timer = QTimer(self, singleShot=True, interval=700)
+        self._save_timer.timeout.connect(self._save_sidecar_now)
+
+        self._build_ui()
+        self._build_actions()
+        self._update_actions()
+        if (g := self.settings.value("geometry")) is not None:
+            self.restoreGeometry(g)
+
+    # ================================================================== UI
+    def _build_ui(self) -> None:
+        self.view = ImageView()
+        self.view.zoomChanged.connect(self._on_zoom)
+        self.view.doubleClicked.connect(self.view.toggle_fit_100)
+        self.view.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
+
+        hint = QWidget()
+        hl = QVBoxLayout(hint)
+        hl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(QSize(112, 112)))
+        logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title = QLabel("Drop a photo here")
+        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title.setStyleSheet(f"font-size:16px; color:{theme.HOVER_FG};")
+        sub = QLabel("RW2 · DNG · JPEG   (and other RAW formats LibRaw knows, untested)")
+        sub.setObjectName("dim")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn = QPushButton("Open a photo…")
+        btn.setObjectName("primary")
+        btn.setFixedWidth(160)
+        btn.clicked.connect(self.open_dialog)
+        for w in (logo, title, sub):
+            hl.addWidget(w)
+        hl.addSpacing(8)
+        hl.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
+
+        self.stack = QStackedWidget()
+        self.stack.addWidget(hint)
+        self.stack.addWidget(self.view)
+
+        self.filmstrip = QListWidget()
+        self.filmstrip.setViewMode(QListWidget.ViewMode.IconMode)
+        self.filmstrip.setFlow(QListWidget.Flow.LeftToRight)
+        self.filmstrip.setWrapping(False)
+        self.filmstrip.setMovement(QListWidget.Movement.Static)
+        self.filmstrip.setIconSize(QSize(112, 76))
+        self.filmstrip.setFixedHeight(128)
+        self.filmstrip.setHorizontalScrollMode(QListWidget.ScrollMode.ScrollPerPixel)
+        self.filmstrip.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        self.filmstrip.setUniformItemSizes(True)
+        self.filmstrip.currentItemChanged.connect(self._filmstrip_changed)
+
+        left = QWidget()
+        ll = QVBoxLayout(left)
+        ll.setContentsMargins(0, 0, 0, 0)
+        ll.setSpacing(0)
+        ll.addWidget(self.stack, 1)
+        ll.addWidget(self.filmstrip)
+
+        self.panel = EditPanel()
+        self.panel.edited.connect(self._on_edited)
+        self.panel.begin.connect(self._begin_gesture)
+        self.panel.end.connect(self._end_gesture)
+        self.panel.resetGroup.connect(self._reset_group)
+        self.panel.autoExposure.connect(self._auto_exposure)
+        self.panel.status.connect(lambda m: self.statusBar().showMessage(m, 6000))
+
+        central = QWidget()
+        cl = QVBoxLayout(central)
+        cl.setContentsMargins(0, 0, 0, 0)
+        row = QHBoxLayout()
+        row.setSpacing(0)
+        row.addWidget(left, 1)
+        row.addWidget(self.panel)
+        cl.addLayout(row)
+        self.setCentralWidget(central)
+
+        self.lbl_info = QLabel("")
+        self.lbl_zoom = QLabel("")
+        self.lbl_time = QLabel("")
+        sb = self.statusBar()
+        sb.addWidget(self.lbl_info, 1)
+        sb.addPermanentWidget(self.lbl_time)
+        sb.addPermanentWidget(self.lbl_zoom)
+
+    def _act(self, text: str, icon: str | None, slot, shortcut: str | QKeySequence | None = None,
+             checkable: bool = False, tip: str = "") -> QAction:  # fmt: skip
+        a = QAction(text, self)
+        if icon:
+            a.setIcon(icons.icon(icon))
+        if shortcut:
+            a.setShortcut(shortcut if isinstance(shortcut, QKeySequence) else QKeySequence(shortcut))
+        a.setCheckable(checkable)
+        a.setToolTip(f"{text}  ({a.shortcut().toString()})" if shortcut else (tip or text))
+        if checkable:
+            a.toggled.connect(slot)
+        else:
+            a.triggered.connect(lambda _=False, s=slot: s())
+        return a
+
+    def _build_actions(self) -> None:
+        A = self._act
+        self.a_open = A("Open…", "ph.folder-open", self.open_dialog, QKeySequence.StandardKey.Open)
+        self.a_folder = A("Open folder…", "ph.folders", self.open_folder_dialog, "Ctrl+Shift+O")
+        self.a_export = A("Export…", "ph.export", self.export_dialog, "Ctrl+E")
+        self.a_undo = A("Undo", "ph.arrow-u-up-left", self.undo, QKeySequence.StandardKey.Undo)
+        self.a_redo = A("Redo", "ph.arrow-u-up-right", self.redo, QKeySequence("Ctrl+Shift+Z"))
+        self.a_reset = A("Reset all edits", "ph.arrow-counter-clockwise", self.reset_all, "Ctrl+Shift+R")
+        self.a_copy = A("Copy look", "ph.copy", self.copy_look, "Ctrl+Shift+C")
+        self.a_paste = A("Paste look", "ph.clipboard-text", self.paste_look, "Ctrl+Shift+V")
+        self.a_save_look = A("Save look to file…", None, self.save_look_file)
+        self.a_load_look = A("Apply look from file…", None, self.load_look_file)
+        self.a_left = A("Rotate left", "ph.arrow-counter-clockwise", lambda: self._geom("rotate", -1), "Ctrl+[")
+        self.a_right = A("Rotate right", "ph.arrow-clockwise", lambda: self._geom("rotate", 1), "Ctrl+]")
+        self.a_fliph = A("Flip horizontal", "ph.arrows-left-right", lambda: self._geom("flip_h"))
+        self.a_flipv = A("Flip vertical", "ph.arrows-down-up", lambda: self._geom("flip_v"))
+        self.a_fit = A("Fit to window", "ph.arrows-in", lambda: self.view.fit(), "Ctrl+0")
+        self.a_100 = A("100%", "ph.magnifying-glass-plus", lambda: self.view.one_to_one(), "Ctrl+1")
+        self.a_before = A("Before / after", "ph.eye", self._toggle_original, "\\", checkable=True)
+        self.a_clip = A("Show clipping", "ph.warning", self._toggle_clip, "J", checkable=True)
+        self.a_about = A("About", None, self.about)
+
+        tb = QToolBar("Main")
+        tb.setMovable(False)
+        tb.setIconSize(QSize(20, 20))
+        tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
+        for a in (self.a_open, self.a_folder, self.a_export):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.a_undo, self.a_redo, self.a_reset):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.a_copy, self.a_paste):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.a_left, self.a_right, self.a_fliph, self.a_flipv):
+            tb.addAction(a)
+        tb.addSeparator()
+        for a in (self.a_fit, self.a_100, self.a_before, self.a_clip):
+            tb.addAction(a)
+        self.addToolBar(tb)
+
+        mb = self.menuBar()
+        m = mb.addMenu("&File")
+        for a in (self.a_open, self.a_folder):
+            m.addAction(a)
+        m.addSeparator()
+        m.addAction(self.a_export)
+        m.addSeparator()
+        quit_ = QAction("Quit", self)
+        quit_.setShortcut(QKeySequence.StandardKey.Quit)
+        quit_.triggered.connect(self.close)
+        m.addAction(quit_)
+        m = mb.addMenu("&Edit")
+        for a in (self.a_undo, self.a_redo, self.a_reset):
+            m.addAction(a)
+        m.addSeparator()
+        for a in (self.a_copy, self.a_paste, self.a_save_look, self.a_load_look):
+            m.addAction(a)
+        m.addSeparator()
+        for a in (self.a_left, self.a_right, self.a_fliph, self.a_flipv):
+            m.addAction(a)
+        m = mb.addMenu("&View")
+        for a in (self.a_fit, self.a_100, self.a_before, self.a_clip):
+            m.addAction(a)
+        m.addSeparator()
+        sub = m.addMenu("Preview quality")
+        grp = QActionGroup(self)
+        for label, edge in PREVIEW_EDGES:
+            act = QAction(label, self, checkable=True)
+            act.setChecked(edge == self.preview_edge)
+            act.triggered.connect(lambda _=False, e=edge: self._set_preview_edge(e))
+            grp.addAction(act)
+            sub.addAction(act)
+        m = mb.addMenu("&Help")
+        m.addAction(self.a_about)
+
+        # arrow keys step through the folder while the picture has focus (not while a slider does)
+        for key, step in ((Qt.Key.Key_Right, 1), (Qt.Key.Key_Left, -1)):
+            sc = QShortcut(QKeySequence(key), self.view)
+            sc.setContext(Qt.ShortcutContext.WidgetShortcut)
+            sc.activated.connect(lambda s=step: self._step(s))
+
+    def _update_actions(self) -> None:
+        has = self.path is not None
+        for a in (self.a_export, self.a_reset, self.a_copy, self.a_left, self.a_right, self.a_fliph,
+                  self.a_flipv, self.a_fit, self.a_100, self.a_before, self.a_clip, self.a_save_look):  # fmt: skip
+            a.setEnabled(has)
+        self.a_undo.setEnabled(bool(self.undo_stack))
+        self.a_redo.setEnabled(bool(self.redo_stack))
+        self.a_paste.setEnabled(has and self._look is not None)
+        self.a_load_look.setEnabled(has)
+        self.panel.setEnabled(has)
+
+    # ================================================================== opening
+    def open_dialog(self) -> None:
+        exts = " ".join(f"*{e} *{e.upper()}" for e in sorted(loader.ALL_EXTENSIONS))
+        start = self.settings.value("last_dir", str(Path.home()))
+        path, _ = QFileDialog.getOpenFileName(self, "Open a photo", start, f"Photos ({exts});;All files (*)")
+        if path:
+            self.open_path(path)
+
+    def open_folder_dialog(self) -> None:
+        start = self.settings.value("last_dir", str(Path.home()))
+        d = QFileDialog.getExistingDirectory(self, "Open a folder of photos", start)
+        if d:
+            files = self._list_folder(d)
+            if not files:
+                QMessageBox.information(self, APP_NAME, "No supported photos in that folder.")
+                return
+            self.open_path(files[0])
+
+    @staticmethod
+    def _list_folder(d: str) -> list[str]:
+        try:
+            names = [os.path.join(d, n) for n in os.listdir(d)]
+        except OSError:
+            return []
+        return sorted((p for p in names if os.path.isfile(p) and loader.is_supported(p)), key=_natural_key)
+
+    def open_path(self, path: str) -> None:
+        path = os.path.abspath(path)
+        if not loader.is_supported(path):
+            self.statusBar().showMessage(f"Unsupported file type: {Path(path).suffix}", 6000)
+            return
+        self._flush_save()
+        self.settings.setValue("last_dir", os.path.dirname(path))
+        self.path = path
+        self.half = self.full = None
+        self._preview_cache = None
+        self._last_preview = None
+        self._showing_full = False
+        self.show_original = False
+        self.a_before.blockSignals(True)
+        self.a_before.setChecked(False)
+        self.a_before.blockSignals(False)
+        self.state = load_sidecar(path)
+        self.undo_stack.clear()
+        self.redo_stack.clear()
+        self._gesture_base = None
+        self.panel.set_state(self.state)
+        self.setWindowTitle(f"{Path(path).name} — {APP_NAME}")
+        self.lbl_info.setText(f"Opening {Path(path).name}…")
+        self.view.clear()
+        self.render_preview.cancel()
+        self.render_full.cancel()
+        self._sync_folder(path)
+        self._update_actions()
+
+        task = LoadTask(path, still_wanted=lambda p: p == self.path)
+        task.signals.half.connect(self._on_half)
+        task.signals.full.connect(self._on_full)
+        task.signals.failed.connect(self._on_load_failed)
+        self._track(task)
+        self.pool.start(task)
+
+    def _track(self, task) -> None:
+        """Hold a runnable (and its signal object) until it has finished and its results were delivered."""
+        now = time.monotonic()
+        if len(self._tasks) > 300:
+            self._tasks = [t for t in self._tasks if not (t.done and now - t.t_done > 5.0)]
+        self._tasks.append(task)
+
+    def _sync_folder(self, path: str) -> None:
+        d = os.path.dirname(path)
+        files = self._list_folder(d)
+        if files != self.folder_files:
+            self.folder_files = files
+            self._folder_token += 1
+            token = self._folder_token
+            self.filmstrip.blockSignals(True)
+            self.filmstrip.clear()
+            for p in files:
+                it = QListWidgetItem(os.path.basename(p))
+                it.setData(Qt.ItemDataRole.UserRole, p)
+                it.setSizeHint(QSize(124, 112))
+                it.setToolTip(p)
+                self._mark_item(it, p)
+                self.filmstrip.addItem(it)
+            self.filmstrip.blockSignals(False)
+            for p in files:
+                t = ThumbTask(p, 160)
+                t.signals.ready.connect(lambda pp, img, tok=token: self._on_thumb(tok, pp, img))
+                self._track(t)
+                self.thumb_pool.start(t)
+        cur = self.filmstrip.currentItem()
+        if path in files and not (cur is not None and cur.data(Qt.ItemDataRole.UserRole) == path):
+            self.filmstrip.blockSignals(True)
+            self.filmstrip.setCurrentRow(files.index(path))
+            self.filmstrip.blockSignals(False)
+        if self.filmstrip.currentItem() is not None:
+            self.filmstrip.scrollToItem(self.filmstrip.currentItem())
+
+    def _mark_item(self, item: QListWidgetItem, path: str) -> None:
+        name = os.path.basename(path)
+        item.setText(("● " if sidecar_path(path).exists() else "") + name)
+
+    def _on_thumb(self, token: int, path: str, img) -> None:
+        if token != self._folder_token:
+            return
+        try:
+            i = self.folder_files.index(path)
+        except ValueError:
+            return
+        self.filmstrip.item(i).setIcon(QIcon(QPixmap.fromImage(img)))
+
+    def _filmstrip_changed(self, cur: QListWidgetItem, _prev) -> None:
+        if cur is not None:
+            p = cur.data(Qt.ItemDataRole.UserRole)
+            if p and p != self.path:
+                self.open_path(p)
+
+    def _step(self, d: int) -> None:
+        if self.path in self.folder_files:
+            i = self.folder_files.index(self.path) + d
+            if 0 <= i < len(self.folder_files):
+                self.open_path(self.folder_files[i])
+
+    # ---- load results
+    def _on_half(self, path: str, img: loader.LoadedImage) -> None:
+        if path != self.path:
+            return
+        self.half = img
+        self._first_paint()
+
+    def _on_full(self, path: str, img: loader.LoadedImage) -> None:
+        if path != self.path:
+            return
+        self.full = img
+        self.half = self.half or img
+        self._preview_cache = None
+        if self._last_preview is None:
+            self._first_paint()
+        else:
+            self.request_render()
+        self._update_info()
+
+    def _first_paint(self) -> None:
+        self.stack.setCurrentWidget(self.view)
+        self._update_info()
+        self.request_render()
+
+    def _on_load_failed(self, path: str, msg: str) -> None:
+        if path != self.path:
+            return
+        self.lbl_info.setText(f"⚠ {msg}")
+        QMessageBox.warning(self, APP_NAME, msg)
+
+    # ================================================================== rendering
+    def _source(self) -> loader.LoadedImage | None:
+        return self.full or self.half
+
+    def _full_long_edge(self) -> int:
+        if self.full is not None:
+            return self.full.long_edge
+        return 2 * self.half.long_edge if self.half is not None and self.half.half_size else self.half.long_edge
+
+    def _preview_source(self) -> tuple[np.ndarray, float]:
+        src = self._source()
+        key = (id(src.linear), self.preview_edge)
+        if self._preview_cache is None or self._preview_cache[0] != key:
+            arr, _ = loader.make_preview(src.linear, self.preview_edge)
+            self._preview_cache = (key, arr, max(arr.shape[:2]) / self._full_long_edge())
+        return self._preview_cache[1], self._preview_cache[2]
+
+    def _render_state(self) -> EditState:
+        if self.show_original:
+            s = EditState()
+            s.rotate, s.flip_h, s.flip_v = self.state.rotate, self.state.flip_h, self.state.flip_v
+            return s
+        return self.state
+
+    def _logical_size(self) -> tuple[int, int]:
+        h = self._full_long_edge()
+        src = self._source()
+        sh, sw = src.linear.shape[:2]
+        k = h / max(sh, sw)
+        w_, h_ = int(round(sw * k)), int(round(sh * k))
+        return (h_, w_) if self.state.rotate % 2 else (w_, h_)
+
+    def request_render(self) -> None:
+        if self._source() is None:
+            return
+        arr, scale = self._preview_source()
+        self._t_request = time.perf_counter()
+        self.render_full.cancel()
+        self.render_preview.request(arr, self._render_state(), scale)
+        self._settle.start()
+
+    def _on_preview(self, d: np.ndarray, scale: float) -> None:
+        self.lbl_time.setText(f"render {1000 * (time.perf_counter() - self._t_request):.0f} ms   ")
+        self._last_preview = d
+        self._showing_full = False
+        self._display(d)
+        self.panel.set_histogram(pipeline.histogram(d))
+
+    def _needs_full(self) -> bool:
+        if self.full is None or self.view.is_fit() or not self.view.has_image():
+            return False
+        return self.view.zoom() > self._preview_source()[1] * 1.05
+
+    def _render_full_if_needed(self) -> None:
+        if not self._showing_full and self._needs_full():
+            self.render_full.request(self.full.linear, self._render_state(), 1.0)
+
+    def _on_full_render(self, d: np.ndarray, scale: float) -> None:
+        self._showing_full = True
+        self._display(d)
+
+    def _display(self, d: np.ndarray) -> None:
+        u8 = pipeline.to_uint8(d)
+        if self.clip_overlay:
+            hi, lo = pipeline.clipping_masks(d)
+            u8[hi] = theme.CLIP_HIGH
+            u8[lo] = theme.CLIP_LOW
+        self.view.set_image(to_qimage(u8), self._logical_size())
+        self._update_info()
+
+    def _on_render_failed(self, tb: str) -> None:
+        self.statusBar().showMessage("Render failed — see terminal", 8000)
+        print(tb)
+
+    def _on_zoom(self, z: float) -> None:
+        self.lbl_zoom.setText(f"{z * 100:.0f}%")
+        if self.view.has_image():
+            self._settle.start()
+
+    def _update_info(self) -> None:
+        src = self._source()
+        if src is None or self.path is None:
+            return
+        h, w = src.linear.shape[:2]
+        if self.full is None and src.half_size:
+            h, w = h * 2, w * 2
+        kind = "RAW" if src.raw else Path(self.path).suffix.lstrip(".").upper()
+        extra = ""
+        if src.raw:
+            extra = f" · baseline {src.baseline_ev:+.2f} EV" + ("" if self.full else " · loading full size…")
+        n = len(self.folder_files)
+        idx = f"{self.folder_files.index(self.path) + 1}/{n}  " if self.path in self.folder_files else ""
+        self.lbl_info.setText(f"{idx}{Path(self.path).name}  ·  {w}×{h}  ·  {kind}{extra}")
+
+    # ================================================================== editing
+    def _on_edited(self, field: str, value) -> None:
+        if self.show_original:
+            self.a_before.setChecked(False)
+        before = self.state.copy() if self._gesture_base is None else None
+        cur = getattr(self.state, field)
+        setattr(self.state, field, [*value] if isinstance(cur, list) else value)
+        if before is not None and before != self.state:  # a change that arrived outside a gesture
+            self._push_undo(before)
+        self._changed()
+
+    def _changed(self) -> None:
+        self.request_render()
+        self._save_timer.start()
+        self._update_actions()
+
+    def _push_undo(self, snapshot: EditState | None) -> None:
+        if snapshot is not None:
+            self.undo_stack.append(snapshot)
+            self.undo_stack[:] = self.undo_stack[-200:]
+            self.redo_stack.clear()
+
+    def _begin_gesture(self) -> None:
+        if self._gesture_base is None:
+            self._gesture_base = self.state.copy()
+
+    def _end_gesture(self) -> None:
+        base, self._gesture_base = self._gesture_base, None
+        if base is not None and base != self.state:
+            self._push_undo(base)
+            self._update_actions()
+
+    def _mutate(self, fn) -> None:
+        """One undoable change made by code (a button, a menu) instead of a control."""
+        before = self.state.copy()
+        fn(self.state)
+        if before != self.state:
+            self._push_undo(before)
+        self.panel.set_state(self.state)
+        self._changed()
+
+    def undo(self) -> None:
+        if self.undo_stack:
+            self.redo_stack.append(self.state.copy())
+            self.state = self.undo_stack.pop()
+            self.panel.set_state(self.state)
+            self._changed()
+
+    def redo(self) -> None:
+        if self.redo_stack:
+            self.undo_stack.append(self.state.copy())
+            self.state = self.redo_stack.pop()
+            self.panel.set_state(self.state)
+            self._changed()
+
+    def reset_all(self) -> None:
+        self._mutate(lambda s: self._copy_into(s, EditState()))
+
+    @staticmethod
+    def _copy_into(dst: EditState, src: EditState) -> None:
+        for k, v in src.to_dict().items():
+            setattr(dst, k, v)
+
+    def _reset_group(self, fields: list[str]) -> None:
+        default = EditState()
+
+        def apply(s: EditState) -> None:
+            for f in fields:
+                v = getattr(default, f)
+                setattr(s, f, [*v] if isinstance(v, list) else v)
+
+        self._mutate(apply)
+
+    def _auto_exposure(self) -> None:
+        src = self._source()
+        if src is None:
+            return
+        ev = round(loader.suggest_exposure(src.linear) / 0.05) * 0.05
+        self._mutate(lambda s: setattr(s, "exposure", float(np.clip(ev, -5, 5))))
+
+    def _geom(self, field: str, delta: int = 0) -> None:
+        def apply(s: EditState) -> None:
+            if field == "rotate":
+                s.rotate = (s.rotate + delta) % 4
+            else:
+                setattr(s, field, not getattr(s, field))
+
+        self._mutate(apply)
+
+    # ---- looks
+    def copy_look(self) -> None:
+        self._look = self.state.copy()
+        self._update_actions()
+        self.statusBar().showMessage("Look copied. Select photos in the filmstrip and Paste look.", 5000)
+
+    def paste_look(self) -> None:
+        if self._look is None or self.path is None:
+            return
+        look = self._look
+        selected = [it.data(Qt.ItemDataRole.UserRole) for it in self.filmstrip.selectedItems()]
+        others = [p for p in selected if p != self.path]
+        self._mutate(lambda s: self._copy_into(s, apply_look(s, look)))
+        done = 0
+        for p in others:
+            try:
+                save_sidecar(p, apply_look(load_sidecar(p), look))
+                done += 1
+            except OSError as e:
+                self.statusBar().showMessage(f"Couldn't write {os.path.basename(p)}: {e}", 6000)
+        for i, p in enumerate(self.folder_files):
+            self._mark_item(self.filmstrip.item(i), p)
+        self.statusBar().showMessage(f"Look pasted to this photo and {done} other{'s' if done != 1 else ''}.", 5000)
+
+    def save_look_file(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(self, "Save look", str(Path.home() / "look.phlook"), "Looks (*.phlook)")
+        if path:
+            try:
+                Path(path).write_text(json.dumps({"app": "phosphor-photo", "look": self.state.to_dict()}, indent=1))
+            except OSError as e:
+                QMessageBox.warning(self, APP_NAME, f"Couldn't save: {e}")
+
+    def load_look_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "Apply look", str(Path.home()), "Looks (*.phlook)")
+        if not path:
+            return
+        try:
+            data = json.loads(Path(path).read_text())
+            look = EditState.from_dict(data["look"])
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            QMessageBox.warning(self, APP_NAME, f"That doesn't look like a Phosphor Photo look file: {e}")
+            return
+        self._mutate(lambda s: self._copy_into(s, apply_look(s, look)))
+
+    # ---- toggles
+    def _toggle_original(self, on: bool) -> None:
+        self.show_original = on
+        self.request_render()
+
+    def _toggle_clip(self, on: bool) -> None:
+        self.clip_overlay = on
+        if self._last_preview is not None:
+            self._display(self._last_preview)
+        self.request_render()
+
+    def _set_preview_edge(self, edge: int) -> None:
+        self.preview_edge = edge
+        self.settings.setValue("preview_edge", edge)
+        self._preview_cache = None
+        self.request_render()
+
+    # ================================================================== sidecar
+    def _save_sidecar_now(self) -> None:
+        if self.path is None:
+            return
+        try:
+            save_sidecar(self.path, self.state)
+        except OSError as e:
+            if not self._save_warned:
+                self._save_warned = True
+                self.statusBar().showMessage(f"Can't save edits next to the photo ({e}). Edits live until you close it.", 10000)
+            return
+        if self.path in self.folder_files:
+            i = self.folder_files.index(self.path)
+            self._mark_item(self.filmstrip.item(i), self.path)
+
+    def _flush_save(self) -> None:
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self._save_sidecar_now()
+
+    # ================================================================== export
+    def export_dialog(self) -> None:
+        if self.path is None:
+            return
+        p = Path(self.path)
+        dlg = ExportDialog(self, str(p.with_name(p.stem + "-edit.jpg")))
+        if dlg.exec() != ExportDialog.DialogCode.Accepted:
+            return
+        dest = dlg.destination()
+        if not dest:
+            return
+        if Path(dest).resolve() == p.resolve():
+            QMessageBox.warning(self, APP_NAME, "That would overwrite the original. Pick another name.")
+            return
+        if Path(dest).exists() and QMessageBox.question(
+            self, APP_NAME, f"{Path(dest).name} exists. Replace it?"
+        ) != QMessageBox.StandardButton.Yes:
+            return
+        src = self._source()
+        task = ExportTask(self.path, self.full.linear if self.full else None, src.baseline_ev, self.state, dest, dlg.options())
+        task.signals.done.connect(lambda out: self.statusBar().showMessage(f"Exported {out}", 10000))
+        task.signals.failed.connect(lambda msg: QMessageBox.warning(self, APP_NAME, f"Export failed: {msg}"))
+        self._track(task)
+        self.statusBar().showMessage("Exporting…")
+        QThreadPool.globalInstance().start(task)
+
+    # ================================================================== misc
+    def about(self) -> None:
+        QMessageBox.about(
+            self,
+            f"About {APP_NAME}",
+            f"<b>{APP_NAME}</b> {__version__}<br>A RAW and JPG editing and grading station.<br><br>"
+            "Free software, GPL-3.0-or-later. Copyright © 2026 Dennis Godowsky.<br>"
+            "RAW decoding by LibRaw. Icons: Phosphor Icons (MIT).<br>"
+            "Your photos are never modified: edits are saved beside them as .phph files.",
+        )
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls():
+            e.acceptProposedAction()
+
+    def dropEvent(self, e):
+        for u in e.mimeData().urls():
+            if u.isLocalFile():
+                p = u.toLocalFile()
+                if os.path.isdir(p):
+                    files = self._list_folder(p)
+                    if files:
+                        self.open_path(files[0])
+                        return
+                elif loader.is_supported(p):
+                    self.open_path(p)
+                    return
+
+    def closeEvent(self, e):
+        self._flush_save()
+        self.settings.setValue("geometry", self.saveGeometry())
+        self.render_preview.cancel()
+        self.render_full.cancel()
+        e.accept()
