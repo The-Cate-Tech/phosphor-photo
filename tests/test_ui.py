@@ -185,3 +185,42 @@ def test_unreadable_file_does_not_crash(app, win, monkeypatch):
     bad.write_bytes(b"nope" * 100)
     win.open_path(str(bad))
     assert pump(app, lambda: "⚠" in win.lbl_info.text())
+
+
+def test_nudge_buttons_step_the_slider_as_one_undo_step(app, win):
+    row = win.panel._rows["exposure"]
+    before = win.state.exposure
+    row.nudge(+1)
+    assert win.state.exposure > before
+    row.nudge(+1, 10)
+    assert abs(win.state.exposure - before) > 0.2
+    n = len(win.undo_stack)
+    row.nudge(-1)
+    assert len(win.undo_stack) == n + 1
+
+
+def test_lut_browser_scans_filters_and_imports(app, win, tmp_path):
+    from PySide6.QtTest import QTest
+
+    from phosphor_photo.core import lut as L
+    from phosphor_photo.ui.dialogs import LutBrowser
+
+    (tmp_path / "sub").mkdir()
+    L.write_cube(L.identity_lut(5), tmp_path / "warm.cube")
+    L.write_cube(L.identity_lut(5), tmp_path / "sub" / "cold.cube")
+    (tmp_path / "sub" / "broken.cube").write_text("not a lut")
+    dlg = LutBrowser()
+    dlg.folder.setCurrentText(str(tmp_path))
+    dlg.scan()
+    for _ in range(50):
+        QTest.qWait(40)
+        if dlg.list.count():
+            break
+    assert dlg.list.count() == 3
+    dlg.filter.setText("cold")
+    assert dlg.list.count() == 1
+    dlg.filter.setText("")
+    dlg.list.selectAll()
+    dlg.import_selected()
+    assert sorted(dlg.imported) == ["cold.cube", "warm.cube"]  # the broken one was refused
+    assert "Couldn't add" in dlg.info.text()

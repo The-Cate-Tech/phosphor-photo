@@ -181,6 +181,31 @@ def list_library() -> list[str]:
     return sorted(p.name for p in library_dir().glob("*.cube"))
 
 
+def find_cubes(root: str | os.PathLike, max_files: int = 5000, max_dirs: int = 20000, max_depth: int = 8):
+    """Look for .cube files under `root`. Returns (paths, truncated).
+
+    Hidden folders (starting with '.') and symlinked folders are skipped, and the walk stops at
+    the limits so pointing it at your whole home folder can't hang the app."""
+    root = Path(root)
+    found: list[Path] = []
+    dirs = 0
+    truncated = False
+    base_depth = len(root.parts)
+    for cur, subdirs, files in os.walk(root, followlinks=False):
+        dirs += 1
+        depth = len(Path(cur).parts) - base_depth
+        subdirs[:] = sorted(d for d in subdirs if not d.startswith(".")) if depth < max_depth else []
+        for f in sorted(files):
+            if f.lower().endswith(".cube") and not f.startswith("."):
+                found.append(Path(cur) / f)
+                if len(found) >= max_files:
+                    return found, True
+        if dirs >= max_dirs:
+            truncated = True
+            break
+    return found, truncated
+
+
 def import_lut(src: str | os.PathLike) -> str:
     """Validate a .cube file, copy it into the library and return its library name."""
     load_cube(src)  # raises LutError / ValueError if it can't be used

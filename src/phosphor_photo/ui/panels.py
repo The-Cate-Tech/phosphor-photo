@@ -12,7 +12,6 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
-    QFileDialog,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -25,6 +24,7 @@ from ..core import colorspaces
 from ..core import lut as lutlib
 from ..core.edits import HSL_BANDS, EditState
 from . import icons, theme
+from .dialogs import LutBrowser
 from .widgets import CurveEditor, HistogramWidget, Section, SliderRow, WheelBox
 
 
@@ -196,8 +196,9 @@ class EditPanel(QScrollArea):
         row = QWidget()
         hl = QHBoxLayout(row)
         hl.setContentsMargins(0, 0, 0, 0)
-        imp = QPushButton("Import .cube…")
-        imp.setIcon(icons.icon("ph.upload-simple", theme.LABEL))
+        imp = QPushButton("Add LUT…")
+        imp.setIcon(icons.icon("ph.plus", theme.ACCENT))
+        imp.setToolTip("Search a folder for .cube files and add them to your library")
         imp.clicked.connect(self._import_lut)
         hl.addWidget(imp)
         s.add(row)
@@ -225,16 +226,12 @@ class EditPanel(QScrollArea):
             self.end.emit()
 
     def _import_lut(self) -> None:
-        paths, _ = QFileDialog.getOpenFileNames(self, "Import LUTs", "", "LUTs (*.cube)")
-        last = None
-        for p in paths:
-            try:
-                last = lutlib.import_lut(p)
-            except (lutlib.LutError, ValueError, OSError) as e:
-                self.status.emit(f"Couldn't import {p.rsplit('/', 1)[-1]}: {e}")
-        if last:
-            self.refresh_luts(select=last)
+        dlg = LutBrowser(self)
+        dlg.exec()
+        if dlg.imported:
+            self.refresh_luts(select=dlg.imported[-1])
             self._lut_picked(0)
+            self.status.emit(f"Added {len(dlg.imported)} LUT{'s' if len(dlg.imported) != 1 else ''}.")
 
     def _build_detail(self) -> None:
         s = self._section("Detail", ["sharpen_amount", "sharpen_radius", "clarity", "nr_luma", "nr_chroma"], expanded=False)

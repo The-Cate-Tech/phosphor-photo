@@ -25,7 +25,7 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | **HSL** | hue, saturation and luminance for eight colour bands |
 | **Tone curve** | drag points on a monotone curve (it can't overshoot or invert tones) |
 | **Grade** | lift / gamma / gain colour wheels, each with a luminance slider |
-| **LUT** | import `.cube` files (1D and 3D), pick one, set its strength |
+| **LUT** | **Add LUT…** opens a browser that searches a folder (and its subfolders) for `.cube` files, with a name filter and multi-select; pick one, set its strength. 1D and 3D |
 | **Detail** | sharpen, clarity, luminance and colour noise reduction |
 | **Vignette** | amount, midpoint, feather |
 | **Geometry** | rotate in 90° steps, flip |
@@ -51,7 +51,7 @@ library is missing it tells you which and the command to install it.
 ```bash
 git clone https://github.com/The-Cate-Tech/phosphor-photo
 cd phosphor-photo
-./install.sh
+bash install.sh
 phosphor-photo ~/Pictures/some-folder
 ```
 
@@ -79,6 +79,7 @@ while the picture has focus.
 | `Ctrl+0` / `Ctrl+1` | fit / 100% (double-click the picture toggles) |
 | `Ctrl+[` / `Ctrl+]` | rotate left / right |
 | `Ctrl+Shift+C` / `Ctrl+Shift+V` | copy look / paste look onto every selected photo in the filmstrip |
+| `−` / `+` beside every slider | one step; Shift = ten steps; hold to repeat (a hold is one undo step) |
 | double-click a slider, wheel or curve point | reset it |
 
 Sliders only respond to the mouse wheel once you've clicked them, so scrolling the side

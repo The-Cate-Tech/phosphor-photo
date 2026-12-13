@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `−` / `+` nudge buttons beside every slider (Shift = ten steps, hold to repeat).
+- **Add LUT…** is now a browser: pick a folder, it searches subfolders for `.cube` files (skipping hidden folders, with limits so a huge folder can't hang it), filter by name, add several at once. It remembers the last folder and suggests common ones (including DaVinci Resolve's LUT folders). Broken LUTs are refused with a reason.
+
 ## 0.1.0 (first working version)
 
 The first version. A RAW and JPG editing and grading station for Linux.

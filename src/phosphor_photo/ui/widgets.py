@@ -7,7 +7,7 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QBrush,
     QColor,
@@ -19,6 +19,7 @@ from PySide6.QtGui import (
     QRadialGradient,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -35,6 +36,23 @@ from . import icons, theme
 
 
 # ------------------------------------------------------------------ sliders
+class _Nudge(QToolButton):
+    """A small − / + button. Click = one step, Shift+click = ten steps, hold to repeat."""
+
+    def __init__(self, text: str, parent=None):
+        super().__init__(parent)
+        self.setText(text)
+        self.setFixedSize(20, 18)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setAutoRepeat(False)  # SliderRow repeats itself so a hold is one undo step
+        self.setStyleSheet(
+            f"QToolButton {{ background:{theme.BTN}; border:1px solid {theme.BTN_EDGE}; border-radius:3px;"
+            f" color:{theme.LABEL}; padding:0; font-size:13px; }}"
+            f"QToolButton:hover {{ border-color:{theme.ACCENT}; color:{theme.HOVER_FG}; }}"
+            f"QToolButton:pressed {{ background:{theme.SELECT_BG}; }}"
+        )
+
+
 class _Slider(QSlider):
     """Double-click resets. The wheel only acts once the slider has focus, so scrolling the
     side panel with the mouse over a slider doesn't quietly change the picture."""
@@ -77,6 +95,10 @@ class SliderRow(QWidget):
         top.addWidget(self._name)
         top.addStretch(1)
         top.addWidget(self._value)
+        self._minus, self._plus = _Nudge("−"), _Nudge("+")
+        top.addSpacing(4)
+        top.addWidget(self._minus)
+        top.addWidget(self._plus)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 1, 0, 1)
         lay.setSpacing(0)
@@ -86,6 +108,20 @@ class SliderRow(QWidget):
         self._slider.sliderPressed.connect(self.pressed)
         self._slider.sliderReleased.connect(self.released)
         self._slider.doubleClicked.connect(self.reset)
+        # nudge buttons: first step at once, then repeat after a short hold
+        self._dir = 0
+        self._mult = 1
+        self._repeat = QTimer(self)
+        self._repeat.setInterval(55)
+        self._repeat.timeout.connect(self._nudge_tick)
+        self._hold = QTimer(self)
+        self._hold.setSingleShot(True)
+        self._hold.setInterval(380)
+        self._hold.timeout.connect(self._repeat.start)
+        for b, d in ((self._minus, -1), (self._plus, 1)):
+            b.pressed.connect(lambda d=d: self._nudge_start(d))
+            b.released.connect(self._nudge_stop)
+            b.setToolTip("Click: one step · Shift+click: ten steps · hold to repeat")
         self.setToolTip("Double-click to reset")
         self.set_value(default, emit=False)
 
@@ -113,6 +149,31 @@ class SliderRow(QWidget):
         self._value.setText(self._fmt(self.value()))
         if emit:
             self.changed.emit(self.value())
+
+    def _nudge_start(self, direction: int) -> None:
+        self._dir = direction
+        self._mult = 10 if QApplication.keyboardModifiers() & Qt.KeyboardModifier.ShiftModifier else 1
+        self.pressed.emit()  # one undo step for the whole press-and-hold
+        self._nudge_tick()
+        self._hold.start()
+
+    def _nudge_tick(self) -> None:
+        self._slider.setValue(self._slider.value() + self._dir * self._mult)
+
+    def _nudge_stop(self) -> None:
+        if self._dir:
+            self._hold.stop()
+            self._repeat.stop()
+            self._dir = 0
+            self.released.emit()
+
+    def nudge(self, direction: int, multiplier: int = 1) -> None:
+        """One complete nudge (used by tests and keyboard code)."""
+        self._dir, self._mult = direction, multiplier
+        self.pressed.emit()
+        self._nudge_tick()
+        self._dir = 0
+        self.released.emit()
 
     def reset(self) -> None:
         if abs(self.value() - self._default) > 1e-9:

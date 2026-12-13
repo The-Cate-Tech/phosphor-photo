@@ -91,3 +91,18 @@ def test_large_image_chunking(tmp_path):
     img = np.random.default_rng(0).random((900, 900, 3), dtype=np.float32)  # > one chunk
     out = L.apply_lut(img, L.identity_lut(9))
     assert np.abs(out - img).max() < 1e-4
+
+
+def test_find_cubes_skips_hidden_and_respects_limits(tmp_path):
+    from phosphor_photo.core import lut as L
+
+    (tmp_path / "a/b").mkdir(parents=True)
+    (tmp_path / ".hidden").mkdir()
+    for p in ("one.cube", "a/two.CUBE", "a/b/three.cube", ".hidden/no.cube", "a/readme.txt"):
+        (tmp_path / p).write_text("x")
+    found, trunc = L.find_cubes(tmp_path)
+    assert sorted(p.name for p in found) == ["one.cube", "three.cube", "two.CUBE"] and not trunc
+    found, trunc = L.find_cubes(tmp_path, max_files=2)
+    assert len(found) == 2 and trunc
+    found, _ = L.find_cubes(tmp_path, max_depth=1)
+    assert "three.cube" not in [p.name for p in found]

@@ -21,5 +21,5 @@ PHOSPHOR_TEST_RAW=/path/to/photo.RW2 QT_QPA_PLATFORM=offscreen python -m pytest 
 
 ## What has and hasn't been tested (0.1.0)
 
-- Tested: RW2 from a Lumix S5IIX (full and half-size decode), a synthetic DNG, JPEG/PNG/TIFF, export round trips, the headless UI flow. 77 tests pass.
+- Tested: RW2 from a Lumix S5IIX (full and half-size decode), a synthetic DNG, JPEG/PNG/TIFF, export round trips, the headless UI flow. 80 tests pass.
 - **Not tested:** installing on Rocky itself, `install.sh` end to end, any non-Panasonic RAW, V-Log on a real V-Log photo (only the published reference values), a real display (rendering was checked through offscreen screenshots).
