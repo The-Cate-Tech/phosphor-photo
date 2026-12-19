@@ -224,3 +224,12 @@ def test_lut_browser_scans_filters_and_imports(app, win, tmp_path):
     dlg.import_selected()
     assert sorted(dlg.imported) == ["cold.cube", "warm.cube"]  # the broken one was refused
     assert "Couldn't add" in dlg.info.text()
+
+
+def test_check_flag_builds_window_and_finds_the_icon(app, capsys):
+    from phosphor_photo.__main__ import main
+
+    assert main(["phosphor-photo", "--check"]) == 0
+    assert "ok" in capsys.readouterr().out
+    assert main(["phosphor-photo", "--version"]) == 0
+    assert "0.1.0" in capsys.readouterr().out

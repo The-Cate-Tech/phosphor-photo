@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>phosphor-photo</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Phosphor Photo</name>
+  <summary>RAW and JPG editing and grading station</summary>
+  <description>
+    <p>Edit and grade Lumix RW2, DNG and JPEG photos with sliders, curves, colour wheels and .cube LUTs. Edits are non-destructive. Nothing is sent over the network.</p>
+  </description>
+  <launchable type="desktop-id">phosphor-photo.desktop</launchable>
+  <url type="homepage">https://github.com/The-Cate-Tech/phosphor-photo</url>
+  <developer_name>Dennis Godowsky</developer_name>
+</component>

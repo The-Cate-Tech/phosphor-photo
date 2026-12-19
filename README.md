@@ -42,7 +42,23 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | JPEG, PNG, TIFF (8 and 16-bit) | tested |
 | CR2, CR3, NEF, ARW, RAF, ORF, PEF, SRW and other LibRaw formats | switched on, **not tested**. They should open, but nobody has checked the colours |
 
-## Install
+## Download (AppImage)
+
+Releases carry a single-file AppImage that bundles its own Python, Qt and libraries, so
+nothing needs installing:
+
+```bash
+chmod +x Phosphor-Photo-*-x86_64.AppImage
+./Phosphor-Photo-*-x86_64.AppImage ~/Pictures
+```
+
+Get it from the [Releases page](https://github.com/The-Cate-Tech/phosphor-photo/releases)
+and check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS`). It needs glibc 2.28 or newer
+(RHEL / Rocky 8+, Debian 10+, Ubuntu 18.10+) and, to start, FUSE 2 (`dnf install fuse-libs`,
+`apt install libfuse2`); without FUSE run it with `--appimage-extract-and-run`. The AppImage
+carries the Phosphor Photo icon; to get it into your menu, use a launcher such as AppImageLauncher.
+
+## Install from source
 
 Phosphor Photo is Python. `install.sh` makes its own virtual environment under
 `~/.local/share/phosphor-photo` and adds a menu entry. It never uses `sudo`; if a system

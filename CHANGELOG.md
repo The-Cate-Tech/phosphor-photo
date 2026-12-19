@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **AppImage**: `scripts/build-appimage.sh` builds a single-file AppImage (relocatable Python, Qt and
+  the xcb helper libraries bundled, icon embedded). A GitHub workflow runs the tests, builds it,
+  smoke-tests it headless and, for a `v*` tag, attaches it and a `SHA256SUMS` file to the release.
+- `phosphor-photo --version` and `--check` (builds the window, checks the icon and RAW decoder load).
+
 - `−` / `+` nudge buttons beside every slider (Shift = ten steps, hold to repeat).
 - **Add LUT…** is now a browser: pick a folder, it searches subfolders for `.cube` files (skipping hidden folders, with limits so a huge folder can't hang it), filter by name, add several at once. It remembers the last folder and suggests common ones (including DaVinci Resolve's LUT folders). Broken LUTs are refused with a reason.
 

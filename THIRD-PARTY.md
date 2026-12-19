@@ -30,6 +30,19 @@ libgfortran, libquadmath, OpenBLAS (numpy); libavcodec, libavformat, libavutil, 
 libswresample, libaom, libavif, libvpx, libpng, libssl/libcrypto 1.1.1 (opencv); libtiff,
 libwebp, libopenjp2, freetype, harfbuzz and others (Pillow); the Qt 6 libraries (PySide6).
 
+## Extra, in the AppImage only
+
+| component | licence | note |
+|---|---|---|
+| CPython (the manylinux build from python-appimage) | PSF-2.0 | the interpreter the app runs on |
+| libxcb-cursor, libxcb-icccm, -image, -keysyms, -render-util, -xinerama, -xkb (Debian/Ubuntu builds) | MIT | bundled so Qt's X11 plugin starts on desktops without them |
+| libxkbcommon-x11 | MIT | same |
+| AppImage runtime | MIT | the self-mounting wrapper |
+
+Everything the AppImage carries is unpacked with `--appimage-extract`, so users can replace
+the LGPL libraries (Qt, LibRaw) as the LGPL requires. Source for the app is this repository;
+the tag matches the release.
+
 ## Not done yet, and said plainly
 
 - **OpenCV's bundled FFmpeg:** its build flags were not read out of the binary. Phosphor

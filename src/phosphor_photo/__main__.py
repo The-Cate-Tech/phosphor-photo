@@ -10,6 +10,11 @@ import sys
 
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv if argv is None else argv)
+    if "--version" in argv[1:]:
+        from . import APP_NAME, __version__
+
+        print(f"{APP_NAME} {__version__}")
+        return 0
     # Bundled Qt would otherwise pick up a different Qt's plugin folder from the environment.
     os.environ.pop("QT_PLUGIN_PATH", None)
 
@@ -21,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     from .ui.main_window import MainWindow, app_icon
 
     QGuiApplication.setDesktopFileName("phosphor-photo")
-    app = QApplication(argv)
+    app = QApplication.instance() or QApplication(argv)
     app.setApplicationName(APP_NAME)
     app.setOrganizationName("Cate-Tech")
     app.setWindowIcon(app_icon())
@@ -29,6 +34,15 @@ def main(argv: list[str] | None = None) -> int:
     app.setStyleSheet(theme.stylesheet())
 
     win = MainWindow()
+    if "--check" in argv[1:]:
+        # Self-test for packaging: the window builds, the icon loaded, the RAW decoder imports.
+        import rawpy  # noqa: F401
+
+        from . import __version__
+
+        ok = not app_icon().isNull() and not win.windowIcon().isNull()
+        print(f"{APP_NAME} {__version__}: {'ok' if ok else 'ICON MISSING'}")
+        return 0 if ok else 1
     win.show()
     for arg in argv[1:]:
         if os.path.isdir(arg):

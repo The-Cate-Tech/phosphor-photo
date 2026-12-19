@@ -3,7 +3,7 @@
 Roughly in the order they'd be useful. Nothing here is promised.
 
 1. **Crop and straighten.** The most obvious gap.
-2. **Real-Rocky install testing**, then an RPM, AppImage and Flatpak.
+2. **Real-Rocky install testing**, then an RPM and a Flatpak (the AppImage exists; its first CI build still needs checking).
 3. **Wide-gamut working space** so V-Gamut (and later Rec.2020 / ACES) colours stop clipping.
 4. **Kelvin white balance and per-camera colour profiles**, lens correction (lensfun).
 5. **Local adjustments**: gradients, radial, brush masks.

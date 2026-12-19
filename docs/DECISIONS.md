@@ -27,3 +27,11 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **LUT names from sidecars can't escape the library folder.** A hostile `.phph` can't make the app read another path.
 - **Exports never overwrite the original** and are written atomically through a `.partial` file.
 - **AI models (later): ONNX and safetensors only, never pickle.** Pickle files can run code when loaded. See AI-MODELS.md.
+
+## Packaging
+
+- **AppImage built with python-appimage** (a relocatable manylinux Python plus pip-installed wheels), not PyInstaller or a Flatpak first. It keeps the build to one script, works on any distro with glibc 2.28+, and uses the same wheels `install.sh` does. Flatpak and an RPM stay on the roadmap.
+- **manylinux_2_28 base**, because PySide6's wheels need it. That sets the floor at glibc 2.28.
+- **xcb helper libraries are bundled** (libxcb-cursor and friends, taken from Debian/Ubuntu, all MIT-licensed) because Qt's X11 plugin needs them and many distros don't ship them by default.
+- **Built and published by GitHub Actions on a tag**, so a release file can be traced to a commit and anyone can rebuild it. The workflow runs the tests and a headless smoke test of the packaged app first.
+- **The icon is a PNG in the AppImage and an SVG in the window.** The AppImage format wants a raster; the app itself draws the SVG so it stays sharp.
