@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.1 (2026-12-21, first release)
+
+0.1.0 was tagged but never released (its AppImage build failed). 0.1.1 is the
+first version with downloads, built and tested on Rocky Linux.
+
+- **AppImage builds on Rocky/RHEL/Fedora too**, not only Ubuntu, and two packaging bugs are fixed
+  (the app's wheel wasn't found, and newer appimagetool named the file differently).
 
 - **AppImage**: `scripts/build-appimage.sh` builds a single-file AppImage (relocatable Python, Qt and
   the xcb helper libraries bundled, icon embedded). A GitHub workflow runs the tests, builds it,

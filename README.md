@@ -11,7 +11,7 @@ to the photo as a small `.phph` file.
 It exists because RW2 (Panasonic Lumix) support is thin outside Windows. RAW decoding is
 LibRaw's, and the editing is Phosphor Photo's own.
 
-> **Status: 0.1.0, first working version.** It runs and it's tested (see
+> **Status: 0.1.1, first released version.** It runs and it's tested (see
 > [docs/TESTING.md](docs/TESTING.md)), but it's young. Read "What it doesn't do yet" below
 > before you trust it with an important job.
 

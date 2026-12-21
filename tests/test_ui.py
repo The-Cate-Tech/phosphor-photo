@@ -232,4 +232,6 @@ def test_check_flag_builds_window_and_finds_the_icon(app, capsys):
     assert main(["phosphor-photo", "--check"]) == 0
     assert "ok" in capsys.readouterr().out
     assert main(["phosphor-photo", "--version"]) == 0
-    assert "0.1.0" in capsys.readouterr().out
+    from phosphor_photo import __version__
+
+    assert __version__ in capsys.readouterr().out
