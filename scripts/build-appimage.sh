@@ -45,8 +45,12 @@ mkdir -p "$EXTRA/usr/lib" "$WORK/pkgs/x"
     if command -v dnf >/dev/null; then
         # Rocky/RHEL/Fedora names for the same libraries.
         dnf download --help >/dev/null 2>&1 || { echo "needs 'dnf download': sudo dnf install dnf-plugins-core" >&2; exit 1; }
-        dnf download --quiet --arch x86_64 xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms \
-            xcb-util-renderutil xcb-util libxkbcommon-x11 >/dev/null
+        # Only the distro's own repos: a third-party repo (e.g. Codex's) can stop
+        # here on a hidden "import GPG key? [y/N]" prompt. </dev/null so it can
+        # never wait for input.
+        dnf download --quiet --arch x86_64 --disablerepo='*chatgpt*' --disablerepo='*codex*' \
+            --disablerepo='*openai*' xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms \
+            xcb-util-renderutil xcb-util libxkbcommon-x11 </dev/null >/dev/null
         for r in ./*.rpm; do rpm2cpio "$r" | (cd x && cpio -idm --quiet); done
         LIBDIR=x/usr/lib64
     else
