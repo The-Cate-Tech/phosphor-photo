@@ -13,6 +13,12 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **V-Log is an input setting, not a LUT.** It's a per-photo property of the file, so it lives outside the "look" (copy/paste look doesn't carry it). The curve is Panasonic's published formula; the V-Gamut matrix is computed from the published primaries and tested (white stays white).
 - **Working space is still sRGB primaries.** V-Gamut colours outside it clip. A wide-gamut working space would touch every stage and every LUT; it's a deliberate later step, not an oversight.
 
+- **Anamorphic desqueeze is part of geometry, before rotation.** The squeeze runs along the sensor's long side whichever way the camera was held, so: S35 crop, then desqueeze, then rotate and flip.
+- **Squeeze factor and sensor area are separate choices.** The factor belongs to the lens; full frame vs S35 only decides whether the centre 1.5× area is cut out of a full-frame file (an S35 lens on a full-frame body vignettes). A file already cropped in camera needs no cut, so it has its own option rather than being guessed from pixel counts.
+- **Stretch the width by default.** It keeps every recorded pixel (the file gets wider); squashing the height is offered for people who need the original pixel width. Stretching uses bicubic with negatives clamped; squashing uses area averaging.
+- **The lens setting is not part of a look.** Pasting a grade from a spherical photo must not undo a desqueeze, so it has its own "Apply to selected photos".
+- **Export long edge means the finished picture**, after desqueeze and crop, so "2048 px" gives 2048 px.
+
 ## Technology
 
 - **PySide6 (Qt 6), LGPL.** Licence-compatible with GPL-3, good colour/GUI tooling, ships as wheels.

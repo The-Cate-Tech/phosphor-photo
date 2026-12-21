@@ -20,6 +20,7 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | | |
 |---|---|
 | **Input** | tell it a photo is Panasonic V-Log / V-Gamut and it converts it before grading (colours outside sRGB clip for now) |
+| **Anamorphic** | desqueeze 1.25×–2.0× (or any value to 2.5×) for full-frame and S35 lenses; S35-on-full-frame crops the vignetted edges; stretch width or squash height; apply to a whole shoot |
 | **Light** | exposure, contrast, highlights, shadows, whites, blacks, auto exposure |
 | **Colour** | temperature and tint (relative, not Kelvin), vibrance, saturation |
 | **HSL** | hue, saturation and luminance for eight colour bands |

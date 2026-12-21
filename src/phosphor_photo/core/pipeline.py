@@ -4,7 +4,7 @@
 
 Order matters, and it is fixed so the same sliders always mean the same thing:
 
-  geometry -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
+  geometry (S35 crop, desqueeze, rotate, flip) -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
            -> encode to sRGB (everything below works on display values)
            -> noise reduction -> blacks/whites -> highlights/shadows -> contrast
            -> tone curve -> HSL -> vibrance/saturation -> lift/gamma/gain wheels
@@ -65,7 +65,54 @@ def _smoothstep(e0: float, e1: float, x: np.ndarray) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ individual steps
+# ---- anamorphic
+S35_CROP = 1.5  # full frame -> Super 35 / APS-C, the same 1.5x the Lumix S5 bodies use
+SQUEEZE_PRESETS = (1.25, 1.33, 1.5, 1.55, 1.6, 1.65, 1.8, 2.0)
+
+
+def _s35_box(w: int, h: int) -> tuple[int, int, int, int]:
+    cw, ch = max(int(round(w / S35_CROP)), 1), max(int(round(h / S35_CROP)), 1)
+    x, y = (w - cw) // 2, (h - ch) // 2
+    return x, y, cw, ch
+
+
+def anamorphic_size(w: int, h: int, st: EditState) -> tuple[int, int]:
+    """Width and height after the S35 crop and the desqueeze (before rotation)."""
+    if st.ana_format == "s35_crop":
+        _, _, w, h = _s35_box(w, h)
+    if st.squeeze > 1.0:
+        if st.ana_fit == "height":
+            h = max(int(round(h / st.squeeze)), 1)
+        else:
+            w = max(int(round(w * st.squeeze)), 1)
+    return w, h
+
+
+def geometry_size(w: int, h: int, st: EditState) -> tuple[int, int]:
+    """Width and height of the finished picture for a source of w x h."""
+    w, h = anamorphic_size(w, h, st)
+    return (h, w) if st.rotate % 2 else (w, h)
+
+
+def apply_anamorphic(img: np.ndarray, st: EditState) -> np.ndarray:
+    """S35 crop, then undo the lens's horizontal squeeze. Runs before rotation, because the
+    squeeze is along the sensor's long side whichever way the camera was held."""
+    h, w = img.shape[:2]
+    if st.ana_format == "s35_crop":
+        x, y, cw, ch = _s35_box(w, h)
+        img = img[y : y + ch, x : x + cw]
+        h, w = ch, cw
+    if st.squeeze > 1.0:
+        nw, nh = anamorphic_size(w, h, EditState(squeeze=st.squeeze, ana_fit=st.ana_fit))
+        if st.ana_fit == "height":  # shrinking: area averaging, no ringing
+            img = cv2.resize(np.ascontiguousarray(img), (nw, nh), interpolation=cv2.INTER_AREA)
+        else:  # enlarging: bicubic; clamp the tiny negative undershoot it can make
+            img = np.maximum(cv2.resize(np.ascontiguousarray(img), (nw, nh), interpolation=cv2.INTER_CUBIC), 0.0)
+    return img
+
+
 def apply_geometry(img: np.ndarray, st: EditState) -> np.ndarray:
+    img = apply_anamorphic(img, st)
     if st.rotate % 4:
         img = np.rot90(img, k=-(st.rotate % 4))
     if st.flip_h:

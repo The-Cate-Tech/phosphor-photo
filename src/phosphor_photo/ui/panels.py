@@ -12,6 +12,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -22,7 +23,8 @@ from PySide6.QtWidgets import (
 
 from ..core import colorspaces
 from ..core import lut as lutlib
-from ..core.edits import HSL_BANDS, EditState
+from ..core.edits import HSL_BANDS, LENS_FIELDS, SQUEEZE_MAX, EditState
+from ..core.pipeline import SQUEEZE_PRESETS
 from . import icons, theme
 from .dialogs import LutBrowser
 from .widgets import CurveEditor, HistogramWidget, Section, SliderRow, WheelBox
@@ -35,6 +37,7 @@ class EditPanel(QScrollArea):
     resetGroup = Signal(list)  # field names to put back to default
     autoExposure = Signal()
     status = Signal(str)
+    applyLens = Signal()  # copy this photo's anamorphic setting to the other selected photos
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -56,6 +59,7 @@ class EditPanel(QScrollArea):
         self._lay.addSpacing(6)
 
         self._build_input()
+        self._build_anamorphic()
         self._build_light()
         self._build_color()
         self._build_hsl()
@@ -65,6 +69,9 @@ class EditPanel(QScrollArea):
         self._build_detail()
         self._build_effects()
         self._lay.addStretch(1)
+        for c in host.findChildren(QComboBox):  # long item names must not widen the panel
+            c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            c.setMinimumContentsLength(8)
 
     # ------------------------------------------------------------------ helpers
     def _section(self, title: str, fields: list[str], expanded: bool = True) -> Section:
@@ -123,6 +130,92 @@ class EditPanel(QScrollArea):
             self.edited.emit("input_space", self.input_combo.currentData())
             self.end.emit()
 
+    def _build_anamorphic(self) -> None:
+        s = self._section("Anamorphic", list(LENS_FIELDS), expanded=False)
+
+        s.add(QLabel("Lens squeeze"))
+        row = QHBoxLayout()
+        self.squeeze_combo = QComboBox()
+        self.squeeze_combo.addItem("Off (spherical lens)", 1.0)
+        for f in SQUEEZE_PRESETS:
+            self.squeeze_combo.addItem(f"{f:g}×", f)
+        self.squeeze_combo.addItem("Custom", -1.0)
+        self.squeeze_combo.setToolTip("The squeeze factor printed on your anamorphic lens or adapter.")
+        self.squeeze_combo.currentIndexChanged.connect(self._squeeze_picked)
+        self.squeeze_spin = QDoubleSpinBox()
+        self.squeeze_spin.setRange(1.0, SQUEEZE_MAX)
+        self.squeeze_spin.setDecimals(2)
+        self.squeeze_spin.setSingleStep(0.01)
+        self.squeeze_spin.setSuffix("×")
+        self.squeeze_spin.setKeyboardTracking(False)
+        self.squeeze_spin.setToolTip("Exact squeeze factor (1.00 = off)")
+        self.squeeze_spin.valueChanged.connect(self._squeeze_typed)
+        row.addWidget(self.squeeze_combo, 1)
+        row.addWidget(self.squeeze_spin)
+        s.add(row)
+
+        s.add(QLabel("Sensor area"))
+        self.format_combo = QComboBox()
+        self.format_combo.addItem("Full frame", "ff")
+        self.format_combo.addItem("S35 lens, full-frame photo (crop)", "s35_crop")
+        self.format_combo.addItem("S35 / APS-C photo (in-camera crop)", "s35_native")
+        self.format_combo.setToolTip(
+            "Full frame: use the whole picture.\n"
+            "S35 on full frame: an S35 lens shot in full-frame mode vignettes; this keeps the centre "
+            "S35 area (the same 1.5× crop as the camera's APS-C mode).\n"
+            "Cropped in camera: the file is already S35-sized, nothing is cut."
+        )
+        self.format_combo.currentIndexChanged.connect(lambda _i: self._lens_emit("ana_format", self.format_combo.currentData()))
+        s.add(self.format_combo)
+
+        s.add(QLabel("Desqueeze by"))
+        self.fit_combo = QComboBox()
+        self.fit_combo.addItem("Stretch width (keeps detail)", "width")
+        self.fit_combo.addItem("Squash height (keeps pixel width)", "height")
+        self.fit_combo.currentIndexChanged.connect(lambda _i: self._lens_emit("ana_fit", self.fit_combo.currentData()))
+        s.add(self.fit_combo)
+
+        self.lens_info = QLabel("")
+        self.lens_info.setObjectName("dim")
+        self.lens_info.setWordWrap(True)
+        s.add(self.lens_info)
+
+        b = QPushButton("Apply to selected photos")
+        b.setIcon(icons.icon("ph.copy", theme.LABEL))
+        b.setToolTip("Give the other photos selected in the filmstrip this same lens setting (their grading is left alone)")
+        b.clicked.connect(self.applyLens)
+        s.add(b)
+
+    def _lens_emit(self, field: str, value) -> None:
+        if not self._syncing:
+            self.begin.emit()
+            self.edited.emit(field, value)
+            self.end.emit()
+
+    def _squeeze_picked(self, _i) -> None:
+        v = self.squeeze_combo.currentData()
+        if v is None or v < 0:  # "Custom": just let them type in the box
+            self.squeeze_spin.setFocus()
+            return
+        if abs(self.squeeze_spin.value() - v) > 1e-6:
+            self.squeeze_spin.setValue(v)  # emits through _squeeze_typed
+        else:
+            self._lens_emit("squeeze", float(v))
+
+    def _squeeze_typed(self, v: float) -> None:
+        self._sync_squeeze_combo(v)
+        self._lens_emit("squeeze", round(float(v), 3))
+
+    def _sync_squeeze_combo(self, v: float) -> None:
+        idx = next((i for i in range(self.squeeze_combo.count() - 1)
+                    if abs(self.squeeze_combo.itemData(i) - v) < 1e-6), self.squeeze_combo.count() - 1)
+        was = self.squeeze_combo.blockSignals(True)
+        self.squeeze_combo.setCurrentIndex(idx)
+        self.squeeze_combo.blockSignals(was)
+
+    def set_lens_info(self, text: str) -> None:
+        self.lens_info.setText(text)
+
     def _build_color(self) -> None:
         s = self._section("Colour", ["temp", "tint", "vibrance", "saturation"])
         self._row(s, "temp", "Temperature (relative)", -100, 100).setToolTip("Cooler ← → warmer. Relative, not Kelvin.")
@@ -178,7 +271,7 @@ class EditPanel(QScrollArea):
         self.curve_section = s
 
     def _build_wheels(self) -> None:
-        s = self._section("Grade (lift · gamma · gain)", ["lift", "gamma", "gain"], expanded=False)
+        s = self._section("Grade wheels", ["lift", "gamma", "gain"], expanded=False)
         self.wheels: dict[str, WheelBox] = {}
         for field, title in (("lift", "Lift · shadows"), ("gamma", "Gamma · midtones"), ("gain", "Gain · highlights")):
             w = WheelBox(title)
@@ -266,6 +359,10 @@ class EditPanel(QScrollArea):
                 w.set_value(getattr(st, f))
             self.curve.set_points(st.curve)
             self.input_combo.setCurrentIndex(max(self.input_combo.findData(st.input_space), 0))
+            self.squeeze_spin.setValue(st.squeeze)
+            self._sync_squeeze_combo(st.squeeze)
+            self.format_combo.setCurrentIndex(max(self.format_combo.findData(st.ana_format), 0))
+            self.fit_combo.setCurrentIndex(max(self.fit_combo.findData(st.ana_fit), 0))
         finally:
             self._syncing = False
         self.refresh_luts(select=st.lut)

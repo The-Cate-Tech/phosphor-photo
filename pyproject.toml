@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phosphor-photo"
-version = "0.1.0"
+version = "0.2.0"
 description = "A RAW and JPG editing and grading station (RW2, DNG, JPEG), with LUTs, curves and grading wheels"
 readme = "README.md"
 requires-python = ">=3.10"

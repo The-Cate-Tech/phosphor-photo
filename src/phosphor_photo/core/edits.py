@@ -47,6 +47,11 @@ class EditState:
     # ---- what the file's pixel values mean ("srgb" or "vlog"); a property of the photo, not of a look
     input_space: str = "srgb"
 
+    # ---- anamorphic lens: a property of the lens and the photo, not of a look
+    squeeze: float = 1.0  # the lens's squeeze factor; 1.0 = off
+    ana_format: str = "ff"  # "ff" | "s35_crop" (S35 area of a full-frame file) | "s35_native" (already cropped)
+    ana_fit: str = "width"  # "width" = stretch the width, "height" = squash the height
+
     # ---- light
     exposure: float = 0.0  # EV, -5..5
     contrast: float = 0.0  # -100..100
@@ -130,6 +135,13 @@ class EditState:
         base.rotate %= 4
         if base.input_space not in ("srgb", "vlog"):
             base.input_space = "srgb"
+        if not (1.0 <= base.squeeze <= SQUEEZE_MAX):  # also catches NaN
+            base.squeeze = 1.0
+        base.squeeze = round(base.squeeze, 3)
+        if base.ana_format not in ANA_FORMATS:
+            base.ana_format = "ff"
+        if base.ana_fit not in ANA_FITS:
+            base.ana_fit = "width"
         return base
 
     def is_default(self) -> bool:
@@ -173,7 +185,12 @@ def load_sidecar(photo: str | os.PathLike) -> EditState:
 
 
 # Fields that make up a "look" you can copy between photos (everything except geometry).
-LOOK_FIELDS = [f.name for f in fields(EditState) if f.name not in ("rotate", "flip_h", "flip_v", "input_space")]
+LENS_FIELDS = ("squeeze", "ana_format", "ana_fit")
+ANA_FORMATS = ("ff", "s35_crop", "s35_native")
+ANA_FITS = ("width", "height")
+SQUEEZE_MAX = 2.5
+
+LOOK_FIELDS = [f.name for f in fields(EditState) if f.name not in ("rotate", "flip_h", "flip_v", "input_space", *LENS_FIELDS)]
 
 
 def apply_look(target: EditState, source: EditState) -> EditState:

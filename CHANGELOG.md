@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
+
+- **Anamorphic desqueeze** (new Anamorphic section). Pick the lens's squeeze: 1.25×, 1.33×, 1.5×,
+  1.55×, 1.6×, 1.65×, 1.8×, 2.0×, or type any value up to 2.5×. Pick the sensor area: **full frame**,
+  **S35 lens on a full-frame photo** (keeps the centre S35 area, the same 1.5× crop as the camera's
+  APS-C mode, so the vignetted edges go), or **S35 / APS-C photo already cropped in camera**.
+  Desqueeze by stretching the width (all detail kept) or squashing the height (pixel width kept).
+  It's saved per photo, kept in before/after, and **Apply to selected photos** copies it to a whole
+  shoot without touching their grades. Export sizes mean the finished, desqueezed picture.
+- Fix: the side panel was a few pixels wider than its space, clipping the `+` buttons and reset icons.
+  Long section titles and drop-down entries no longer widen it.
 
 - **AppImage**: `scripts/build-appimage.sh` builds a single-file AppImage (relocatable Python, Qt and
   the xcb helper libraries bundled, icon embedded). A GitHub workflow runs the tests, builds it,
