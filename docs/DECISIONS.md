@@ -26,12 +26,31 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **No network code.** Nothing phones home. See PRIVACY.md.
 - **LUT names from sidecars can't escape the library folder.** A hostile `.phph` can't make the app read another path.
 - **Exports never overwrite the original** and are written atomically through a `.partial` file.
-- **AI models (later): ONNX and safetensors only, never pickle.** Pickle files can run code when loaded. See AI-MODELS.md.
+- **AI models (later): GGUF first, ONNX second, never pickle.** Pickle files can run code when loaded. *Changed 2026-12-22 from "ONNX and safetensors only"; the reason is P7 below.*
 
 ## Packaging
 
 - **AppImage built with python-appimage** (a relocatable manylinux Python plus pip-installed wheels), not PyInstaller or a Flatpak first. It keeps the build to one script, works on any distro with glibc 2.28+, and uses the same wheels `install.sh` does. Flatpak and an RPM stay on the roadmap.
 - **manylinux_2_28 base**, because PySide6's wheels need it. That sets the floor at glibc 2.28.
 - **xcb helper libraries are bundled** (libxcb-cursor and friends, taken from Debian/Ubuntu, all MIT-licensed) because Qt's X11 plugin needs them and many distros don't ship them by default.
-- **Built and published by GitHub Actions on a tag**, so a release file can be traced to a commit and anyone can rebuild it. The workflow runs the tests and a headless smoke test of the packaged app first.
+- **Built and tested on Rocky, not by GitHub** (changed 2026-12-21). A tag makes an empty draft release; the files are built and tested on Rocky and attached by hand, so what people download is exactly what was tested. *Before this, GitHub Actions built the AppImage.*
 - **The icon is a PNG in the AppImage and an SVG in the window.** The AppImage format wants a raster; the app itself draws the SVG so it stays sharp.
+
+## Plan for the unified workflow (2026-12-22)
+
+These are decisions about direction. No code exists for them yet.
+
+- **P1. The shared history is the product.** RAW developing and layers in one editable graph. When two features compete for time, the one that serves this wins.
+- **P2. Masks before layers.** Layers, brushes, range masks and models all need the same mask. Building layers first would mean building masks twice.
+- **P3. Engine decision before any of it.** The Python pipeline can't carry layers at 24 MP. Two prototypes, one measured job, then a choice. The current pipeline stays as the reference the new one is tested against.
+- **P4. The catalogue is disposable, sidecars are the truth.** A database is quick and can break. Files next to photos are slow and survive. We want both, with the safe one in charge.
+- **P5. XMP goes to sidecars, never into a RAW.** The original description asked for automatic write-back. Writing into the original would break the first rule of the app.
+- **P6. Standard metadata, so people can leave.** Someone who can walk away without losing keywords is more likely to try us.
+- **P7. GGUF first for models.** It matches the rest of the suite, holds data rather than code, and now has runtimes for vision models. ONNX is kept because photo denoisers use it. Models run in a separate process with no network.
+- **P8. Models propose, people accept.** Same as every Phosphor app. Masks come before generated pixels because a wrong mask can be fixed by hand.
+- **P9. No PatchMatch.** Adobe's patents on it are listed as active until 2031. See LICENSING.md.
+- **P10. Dust spots early, big fills late.** Every RAW shooter has sensor dust. It's simple, low risk and useful years before generative fill is.
+- **P11. RPM and AppImage first.** Two formats done properly beat six done badly. The RPM is native to Rocky, RHEL and Fedora; the AppImage covers everyone else.
+- **P12. 0.2 stays small.** Desqueeze, crop, RPM, bug pass. Shipping often matters more for a young project than one enormous release.
+- **P13. Text, vectors, layer styles and CMYK are last, and first to be cut.** Other programs do them well, and few photographers choose an editor for them.
+- **P14. We don't claim to be the only one.** The first description said no such tool exists. Checking showed that some do, on Windows, and that RapidRAW is close on Linux. [LANDSCAPE.md](LANDSCAPE.md) says so, because a claim that one search disproves costs more trust than it earns.

@@ -1,6 +1,7 @@
 # What Phosphor Photo stands on
 
-Phosphor Photo's own code is GPL-3.0-or-later. This lists what it installs and uses, read
+Phosphor Photo's own code is GPL-3.0-or-later. **This page lists only what the app uses today.**
+Candidates for planned features are in [docs/LICENSING.md](docs/LICENSING.md). This lists what it installs and uses, read
 from each package's own metadata (`*.dist-info`) on 2026-12-13, at the versions named. The
 reasoning is in [docs/LICENSING.md](docs/LICENSING.md). It's a careful reading, not legal advice.
 
@@ -47,12 +48,13 @@ the tag matches the release.
 
 - **OpenCV's bundled FFmpeg:** its build flags were not read out of the binary. Phosphor
   Photo calls no OpenCV video code, but the library is in the wheel. The Phosphor audit
-  (`phosphor/docs/LICENSING.md`) did read FFmpeg's flags for PyAV; do the same here before the first public release.
+  (`phosphor/docs/LICENSING.md`) did read FFmpeg's flags for PyAV. **Still open, and 0.1.1 has
+  shipped, so this is overdue.** The planned RPM avoids it by using the system's OpenCV.
 - **The Phosphor Icons font licence** is taken from the upstream project's stated MIT
   licence. qtawesome's wheel carries no separate licence file for that font. Confirm and add the notice.
 - **opencv-python-headless bundles OpenSSL 1.1.1k**, which is end-of-life. Phosphor Photo
-  makes no network connections, so it isn't reachable from here, but a future AppImage
-  would ship it. Worth watching.
+  makes no network connections, so it isn't reachable from here, but check whether the
+  AppImage carries it, and drop it if so.
 - **AI models** (later) are loaded by the user and never shipped, so their licences stay
   with their authors. See [docs/AI-MODELS.md](docs/AI-MODELS.md).
 - **Not shipped by Phosphor Photo:** NVIDIA CUDA / TensorRT libraries (for the later GPU

@@ -74,9 +74,9 @@ phosphor-photo ~/Pictures/some-folder
 Needs Python 3.10 or newer. On Rocky / RHEL 10 and Fedora that is the system `python3`.
 Qt needs a few X/Wayland helper libraries; `install.sh` checks for them.
 
-Not yet packaged as an RPM, AppImage or Flatpak (see the roadmap). Rocky 10.3 is the
-first target, but this first version was developed and tested on a Linux machine in a
-container, not yet on Rocky itself. If something's missing there, that's a bug worth reporting.
+An RPM for Rocky / RHEL 10 and Fedora is planned for the next release
+([docs/PACKAGING.md](docs/PACKAGING.md)). Rocky is the first target; if something's missing
+there, that's a bug worth reporting.
 
 `exiftool` (optional) lets exports keep the camera's EXIF: `sudo dnf install perl-Image-ExifTool`.
 
@@ -135,6 +135,26 @@ Be honest with yourself about these before a paid job:
 - Exports are sRGB only. No ICC profile is embedded in 16-bit PNG/TIFF.
 - No ratings, flags or catalog, and no batch export (copy/paste look covers the grading half).
 - Linux first. Developed against Rocky 10.x; not tested on Windows or macOS.
+
+## Where it's going
+
+**The plan: one editable history from RAW to finished picture.** Catalogue, RAW developing and
+layers in one program, on your own machine, with the masks and settings still live at the end.
+None of that is built yet.
+
+**Next release, 0.2:** anamorphic desqueeze for full-frame and S35 lenses, crop and straighten,
+an RPM, metadata stripping, and a bug pass.
+
+| read | for |
+|---|---|
+| [ROADMAP](docs/ROADMAP.md) | what comes in which release |
+| [FEATURES](docs/FEATURES.md) | every planned feature and why it's there |
+| [ARCHITECTURE](docs/ARCHITECTURE.md) | what has to change underneath |
+| [AI-MODELS](docs/AI-MODELS.md) | local models you supply, GGUF first |
+| [PACKAGING](docs/PACKAGING.md) | RPM and AppImage |
+| [LANDSCAPE](docs/LANDSCAPE.md) | what else exists, and where we're behind |
+| [LICENSING](docs/LICENSING.md) | licences, patents and names |
+| [DECISIONS](docs/DECISIONS.md) | what we chose and why |
 
 ## Licence
 

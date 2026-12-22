@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+Documentation only; the app is unchanged since 0.1.1.
+
+- The plan for one offline workflow (catalogue, RAW developing, layers): new FEATURES,
+  ARCHITECTURE, PACKAGING and LANDSCAPE pages, and a roadmap by release.
+- Model plan is now GGUF first, ONNX second. Licensing covers planned dependencies, patents and names.
+- Corrected pages that still described the old release process.
+
 ## 0.1.1 (2026-12-21, first release)
 
 0.1.0 was tagged but never released (its AppImage build failed). 0.1.1 is the

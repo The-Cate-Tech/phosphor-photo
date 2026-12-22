@@ -13,9 +13,9 @@ Tests use their own temporary settings and LUT folders and never touch yours.
 
 ## AppImage and CI
 
-`.github/workflows/release.yml` runs the suite, builds the AppImage, then runs the packaged
-app headless (`--check`, `--version`) before publishing. Build one yourself on Debian/Ubuntu
-with `bash scripts/build-appimage.sh` (needs network).
+`.github/workflows/ci.yml` runs the suite on every push. The AppImage is built and tested on
+Rocky with `bash scripts/build-appimage.sh` (needs network), then attached to the draft that
+`release.yml` makes. `--check` and `--version` run the packaged app headless.
 
 ## A real RAW
 
@@ -25,7 +25,21 @@ One test is skipped unless you point it at a file:
 PHOSPHOR_TEST_RAW=/path/to/photo.RW2 QT_QPA_PLATFORM=offscreen python -m pytest -q
 ```
 
-## What has and hasn't been tested (0.1.0)
+## What has and hasn't been tested (recorded for 0.1.0)
 
 - Tested: RW2 from a Lumix S5IIX (full and half-size decode), a synthetic DNG, JPEG/PNG/TIFF, export round trips, the headless UI flow. 81 tests pass.
-- **Not tested:** the AppImage build itself had not been run when this was written (the first CI run is its first test), installing on Rocky itself, `install.sh` end to end, any non-Panasonic RAW, V-Log on a real V-Log photo (only the published reference values), a real display (rendering was checked through offscreen screenshots).
+- **Not recorded here as tested:** `install.sh` end to end, any non-Panasonic RAW, V-Log on a real V-Log photo (only the published reference values), a real display (rendering was checked through offscreen screenshots).
+
+0.1.1's AppImage was built and tested on Rocky Linux (see CHANGELOG).
+
+## How planned features will be tested
+
+- **New engine:** every operation compared with the current pipeline on the same files.
+- **Old edits:** a set of saved `.phph` files must render the same in every new version.
+- **Masks and frequency separation:** splitting and recombining must give back the original within rounding.
+- **Catalogue:** delete the database, rebuild it from the sidecars, compare.
+- **XMP:** round trips through darktable and digiKam, with their own fields intact.
+- **Colour:** soft-proof numbers checked against LittleCMS's own tools.
+- **Models:** damaged and oversized files must fail cleanly without touching open work.
+- **Offline:** main flows run with networking switched off.
+- **Packages:** install, run, upgrade and remove on clean Rocky 10 and Fedora.

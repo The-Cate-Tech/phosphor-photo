@@ -13,5 +13,7 @@ to submit it under this licence (https://developercertificate.org).
   [CHANGELOG.md](CHANGELOG.md), and don't make it casually. Old edits must keep their look.
 - A new dependency needs its licence read and added to [THIRD-PARTY.md](THIRD-PARTY.md).
   It must be compatible with GPL-3.0-or-later (no GPL-2.0-only code, no "non-commercial" terms).
+- Healing, filling and cloning need a patent check first. Say which paper or project a method
+  comes from. Don't copy AGPL code. See [docs/LICENSING.md](docs/LICENSING.md).
 - Record why, not only what, in [docs/DECISIONS.md](docs/DECISIONS.md) when you change a
   design decision.
