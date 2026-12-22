@@ -16,7 +16,7 @@ from PIL import Image, ImageCms
 
 from .edits import EditState
 from .loader import make_preview
-from .pipeline import render, to_uint8, to_uint16
+from .pipeline import geometry_size, render, to_uint8, to_uint16
 
 FORMATS = {
     "JPEG": (".jpg", 8),
@@ -70,7 +70,14 @@ def export_image(
     keep = opts.fmt == "JPEG" and dest.suffix.lower() in (".jpg", ".jpeg")
     if not keep and dest.suffix.lower() != suffix:
         dest = dest.with_suffix(suffix)
-    img, scale = make_preview(linear_full, opts.long_edge) if opts.long_edge else (linear_full, 1.0)
+    img, scale = linear_full, 1.0
+    if opts.long_edge:
+        # long_edge is the size of the *finished* picture; desqueeze and the S35 crop change it
+        h, w = linear_full.shape[:2]
+        out_long = max(geometry_size(w, h, state))
+        r = opts.long_edge / out_long
+        if r < 1.0:
+            img, scale = make_preview(linear_full, max(int(round(max(h, w) * r)), 1))
     d = render(img, state, scale=scale)
 
     tmp = dest.with_name(dest.name + ".partial")

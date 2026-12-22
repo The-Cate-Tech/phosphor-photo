@@ -4,7 +4,7 @@
 
 Order matters, and it is fixed so the same sliders always mean the same thing:
 
-  geometry -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
+  geometry (S35 crop, desqueeze, rotate, flip) -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
            -> encode to sRGB (everything below works on display values)
            -> noise reduction -> blacks/whites -> highlights/shadows -> contrast
            -> tone curve -> HSL -> vibrance/saturation -> lift/gamma/gain wheels
@@ -65,7 +65,69 @@ def _smoothstep(e0: float, e1: float, x: np.ndarray) -> np.ndarray:
 
 
 # ------------------------------------------------------------------ individual steps
+# ---- anamorphic
+S35_CROP = 1.5  # full frame -> Super 35 / APS-C, the same 1.5x the Lumix S5 bodies use
+SQUEEZE_PRESETS = (1.25, 1.33, 1.5, 1.55, 1.6, 1.65, 1.8, 2.0)
+
+
+def _s35_box(w: int, h: int) -> tuple[int, int, int, int]:
+    cw, ch = max(int(round(w / S35_CROP)), 1), max(int(round(h / S35_CROP)), 1)
+    x, y = (w - cw) // 2, (h - ch) // 2
+    return x, y, cw, ch
+
+
+def squeezed_vertically(w: int, h: int, st: EditState) -> bool:
+    """True if the lens squeezed the picture's height rather than its width.
+
+    The squeeze runs along the sensor's long side. Decoders turn a photo shot with the camera
+    on its side upright before we see it, so there the squeezed side is the picture's height."""
+    if st.ana_axis == "auto":
+        return h > w
+    return st.ana_axis == "vertical"
+
+
+def _desqueezed(w: int, h: int, st: EditState, vertical: bool) -> tuple[int, int]:
+    if st.squeeze <= 1.0:
+        return w, h
+    stretch = st.ana_fit != "height"
+    if vertical == stretch:  # the height changes: stretched if squeezed, shrunk if not
+        return w, max(int(round(h * st.squeeze if stretch else h / st.squeeze)), 1)
+    return max(int(round(w * st.squeeze if stretch else w / st.squeeze)), 1), h
+
+
+def anamorphic_size(w: int, h: int, st: EditState) -> tuple[int, int]:
+    """Width and height after the S35 crop and the desqueeze (before rotation)."""
+    vertical = squeezed_vertically(w, h, st)
+    if st.ana_format == "s35_crop":
+        _, _, w, h = _s35_box(w, h)
+    return _desqueezed(w, h, st, vertical)
+
+
+def geometry_size(w: int, h: int, st: EditState) -> tuple[int, int]:
+    """Width and height of the finished picture for a source of w x h."""
+    w, h = anamorphic_size(w, h, st)
+    return (h, w) if st.rotate % 2 else (w, h)
+
+
+def apply_anamorphic(img: np.ndarray, st: EditState) -> np.ndarray:
+    """S35 crop, then undo the lens's squeeze. Runs before the user's own rotation."""
+    h, w = img.shape[:2]
+    vertical = squeezed_vertically(w, h, st)
+    if st.ana_format == "s35_crop":
+        x, y, cw, ch = _s35_box(w, h)
+        img = img[y : y + ch, x : x + cw]
+        h, w = ch, cw
+    size = _desqueezed(w, h, st, vertical)
+    if size != (w, h):
+        if st.ana_fit == "height":  # shrinking: area averaging, no ringing
+            img = cv2.resize(np.ascontiguousarray(img), size, interpolation=cv2.INTER_AREA)
+        else:  # enlarging: bicubic; clamp the tiny negative undershoot it can make
+            img = np.maximum(cv2.resize(np.ascontiguousarray(img), size, interpolation=cv2.INTER_CUBIC), 0.0)
+    return img
+
+
 def apply_geometry(img: np.ndarray, st: EditState) -> np.ndarray:
+    img = apply_anamorphic(img, st)
     if st.rotate % 4:
         img = np.rot90(img, k=-(st.rotate % 4))
     if st.flip_h:

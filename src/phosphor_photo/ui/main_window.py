@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from .. import APP_NAME, __version__
 from ..core import loader, pipeline
-from ..core.edits import EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
+from ..core.edits import LENS_FIELDS, EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
 from . import icons, theme
 from .dialogs import ExportDialog
 from .panels import EditPanel
@@ -164,6 +164,7 @@ class MainWindow(QMainWindow):
         self.panel.resetGroup.connect(self._reset_group)
         self.panel.autoExposure.connect(self._auto_exposure)
         self.panel.status.connect(lambda m: self.statusBar().showMessage(m, 6000))
+        self.panel.applyLens.connect(self.apply_lens_to_selected)
 
         central = QWidget()
         cl = QVBoxLayout(central)
@@ -457,9 +458,14 @@ class MainWindow(QMainWindow):
 
     def _preview_source(self) -> tuple[np.ndarray, float]:
         src = self._source()
-        key = (id(src.linear), self.preview_edge)
+        st = self.state
+        key = (id(src.linear), self.preview_edge, st.squeeze, st.ana_format, st.ana_fit, st.ana_axis)
         if self._preview_cache is None or self._preview_cache[0] != key:
-            arr, _ = loader.make_preview(src.linear, self.preview_edge)
+            # size the preview so the *finished* picture is about preview_edge long, whatever
+            # the desqueeze and S35 crop do to it
+            sh, sw = src.linear.shape[:2]
+            grow = max(pipeline.anamorphic_size(sw, sh, st)) / max(sh, sw)
+            arr, _ = loader.make_preview(src.linear, max(int(round(self.preview_edge / grow)), 1))
             self._preview_cache = (key, arr, max(arr.shape[:2]) / self._full_long_edge())
         return self._preview_cache[1], self._preview_cache[2]
 
@@ -467,6 +473,8 @@ class MainWindow(QMainWindow):
         if self.show_original:
             s = EditState()
             s.rotate, s.flip_h, s.flip_v = self.state.rotate, self.state.flip_h, self.state.flip_v
+            for f in LENS_FIELDS:  # "before" keeps the lens correction; it's not part of the grade
+                setattr(s, f, getattr(self.state, f))
             return s
         return self.state
 
@@ -476,7 +484,7 @@ class MainWindow(QMainWindow):
         sh, sw = src.linear.shape[:2]
         k = h / max(sh, sw)
         w_, h_ = int(round(sw * k)), int(round(sh * k))
-        return (h_, w_) if self.state.rotate % 2 else (w_, h_)
+        return pipeline.geometry_size(w_, h_, self.state)
 
     def request_render(self) -> None:
         if self._source() is None:
@@ -538,7 +546,13 @@ class MainWindow(QMainWindow):
             extra = f" · baseline {src.baseline_ev:+.2f} EV" + ("" if self.full else " · loading full size…")
         n = len(self.folder_files)
         idx = f"{self.folder_files.index(self.path) + 1}/{n}  " if self.path in self.folder_files else ""
-        self.lbl_info.setText(f"{idx}{Path(self.path).name}  ·  {w}×{h}  ·  {kind}{extra}")
+        ow, oh = pipeline.anamorphic_size(w, h, self.state)
+        size = f"{w}×{h}" if (ow, oh) == (w, h) else f"{w}×{h} → {ow}×{oh}"
+        self.lbl_info.setText(f"{idx}{Path(self.path).name}  ·  {size}  ·  {kind}{extra}")
+        lens = ""
+        if (ow, oh) != (w, h):
+            lens = f"Output {ow}×{oh} ({ow / oh:.2f}:1)"
+        self.panel.set_lens_info(lens)
 
     # ================================================================== editing
     def _on_edited(self, field: str, value) -> None:
@@ -652,6 +666,28 @@ class MainWindow(QMainWindow):
         for i, p in enumerate(self.folder_files):
             self._mark_item(self.filmstrip.item(i), p)
         self.statusBar().showMessage(f"Look pasted to this photo and {done} other{'s' if done != 1 else ''}.", 5000)
+
+    def apply_lens_to_selected(self) -> None:
+        if self.path is None:
+            return
+        selected = [it.data(Qt.ItemDataRole.UserRole) for it in self.filmstrip.selectedItems()]
+        others = [p for p in selected if p != self.path]
+        if not others:
+            self.statusBar().showMessage("Select the other photos in the filmstrip first (Ctrl- or Shift-click).", 6000)
+            return
+        done = 0
+        for p in others:
+            try:
+                s = load_sidecar(p)
+                for f in LENS_FIELDS:
+                    setattr(s, f, getattr(self.state, f))
+                save_sidecar(p, s)
+                done += 1
+            except OSError as e:
+                self.statusBar().showMessage(f"Couldn't write {os.path.basename(p)}: {e}", 6000)
+        for i, p in enumerate(self.folder_files):
+            self._mark_item(self.filmstrip.item(i), p)
+        self.statusBar().showMessage(f"Lens setting applied to {done} photo{'s' if done != 1 else ''}.", 5000)
 
     def save_look_file(self) -> None:
         path, _ = QFileDialog.getSaveFileName(self, "Save look", str(Path.home() / "look.phlook"), "Looks (*.phlook)")

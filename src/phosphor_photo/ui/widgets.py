@@ -21,6 +21,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
+    QLayout,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -194,6 +195,9 @@ class Section(QWidget):
         self._toggle.setStyleSheet("border:none; background:transparent;")
         self._label = QLabel(f"◉  {title.upper()}")
         self._label.setObjectName("sectionTitle")
+        self._label.setMinimumWidth(40)  # a long title elides instead of widening the panel
+        self._label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self._label.setToolTip(title)
         hl = QHBoxLayout(self._header)
         hl.setContentsMargins(6, 3, 6, 3)
         hl.addWidget(self._toggle)
@@ -225,8 +229,12 @@ class Section(QWidget):
     def is_expanded(self) -> bool:
         return self.body.isVisible()
 
-    def add(self, w: QWidget) -> QWidget:
-        self.body_layout.addWidget(w)
+    def add(self, w):
+        """Add a widget or a layout to the section body."""
+        if isinstance(w, QLayout):
+            self.body_layout.addLayout(w)
+        else:
+            self.body_layout.addWidget(w)
         return w
 
 

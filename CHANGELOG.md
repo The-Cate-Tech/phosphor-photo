@@ -2,7 +2,15 @@
 
 ## Unreleased
 
-Documentation only; the app is unchanged since 0.1.1.
+- **Anamorphic desqueeze** (new Anamorphic section). Presets 1.25×, 1.33×, 1.5×, 1.55×, 1.6×, 1.65×,
+  1.8× and 2×, or any value to 2.5×. Sensor area: full frame, an S35 lens on a full-frame photo
+  (keeps the centre 1.5× area, so vignetted edges go), or a photo already cropped to S35 in camera.
+  Works for photos shot with the camera held sideways. Desqueeze by stretching (keeps all detail) or
+  by shrinking the other side. Saved per photo, kept in before/after, and **Apply to selected
+  photos** copies it across a shoot without touching the grades. Export size means the finished picture.
+- Fix: the side panel was a few pixels too wide, clipping the `+` buttons and reset icons.
+
+Documentation:
 
 - The plan for one offline workflow (catalogue, RAW developing, layers): new FEATURES,
   ARCHITECTURE, PACKAGING and LANDSCAPE pages, and a roadmap by release.

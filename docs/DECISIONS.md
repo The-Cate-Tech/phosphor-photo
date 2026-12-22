@@ -12,6 +12,12 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **Relative temperature/tint, not Kelvin.** Real Kelvin needs per-camera matrices. Honest relative sliders beat a fake Kelvin readout.
 - **V-Log is an input setting, not a LUT.** It's a per-photo property of the file, so it lives outside the "look" (copy/paste look doesn't carry it). The curve is Panasonic's published formula; the V-Gamut matrix is computed from the published primaries and tested (white stays white).
 - **Working space is still sRGB primaries.** V-Gamut colours outside it clip. A wide-gamut working space would touch every stage and every LUT; it's a deliberate later step, not an oversight.
+- **Anamorphic desqueeze is part of geometry**, in this order: S35 crop, desqueeze, then the user's rotate and flip.
+- **The squeezed side is the photo's long side, not always its width.** Decoders turn sideways shots upright before the app sees them, so in a portrait shot the squeeze is vertical. The first version always stretched the width and would have distorted every portrait photo; tests now cover each camera orientation. A manual choice exists for photos cropped earlier or lenses mounted turned.
+- **Squeeze factor and sensor area are separate choices.** The factor belongs to the lens. Full frame or S35 only decides whether the centre 1.5× area is cut out.
+- **Stretching is the default**, because it keeps every recorded pixel.
+- **The lens setting is not part of a look.** Pasting a grade must not undo a desqueeze, so it has its own "Apply to selected photos".
+- **Export size means the finished picture**, after crop and desqueeze.
 
 ## Technology
 

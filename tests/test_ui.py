@@ -235,3 +235,32 @@ def test_check_flag_builds_window_and_finds_the_icon(app, capsys):
     from phosphor_photo import __version__
 
     assert __version__ in capsys.readouterr().out
+
+
+def test_anamorphic_controls_change_the_picture_and_apply_to_selected(app, win):
+    from phosphor_photo.core.edits import load_sidecar
+
+    open_ready(app, win)
+    w0, h0 = win._logical_size()
+    p = win.panel
+    p.squeeze_combo.setCurrentIndex(p.squeeze_combo.findData(2.0))
+    assert win.state.squeeze == 2.0
+    w1, h1 = win._logical_size()
+    assert h1 == h0 and abs(w1 - 2 * w0) <= 1
+    p.format_combo.setCurrentIndex(p.format_combo.findData("s35_crop"))
+    assert win.state.ana_format == "s35_crop"
+    assert pump(app, lambda: win._last_preview is not None and win._last_preview.shape[1] > win._last_preview.shape[0])
+    p.axis_combo.setCurrentIndex(p.axis_combo.findData("vertical"))
+    assert win.state.ana_axis == "vertical" and win._logical_size()[1] > win._logical_size()[0]
+    win.undo()
+    assert win.state.ana_axis == "auto" and p.axis_combo.currentData() == "auto"
+    p.squeeze_spin.setValue(1.42)  # custom value
+    assert win.state.squeeze == 1.42 and p.squeeze_combo.currentData() == -1.0
+    win.undo()
+    assert win.state.squeeze == 2.0
+    # the other photo gets the lens setting, not the grade
+    win.state.exposure = 1.0
+    win.filmstrip.item(1).setSelected(True)
+    win.apply_lens_to_selected()
+    other = load_sidecar(win._folder / "b.dng")
+    assert (other.squeeze, other.ana_format, other.exposure) == (2.0, "s35_crop", 0.0)
