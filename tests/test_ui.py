@@ -55,6 +55,7 @@ def win(app, tmp_path):
 def open_ready(app, w, name="a.dng"):
     w.open_path(str(w._folder / name))
     assert pump(app, lambda: w.full is not None and w._last_preview is not None)
+    assert pump(app, lambda: not w.render_preview._busy)  # the full-size preview has replaced the first one
 
 
 def test_open_shows_picture_and_filmstrip(app, win):
@@ -237,13 +238,70 @@ def test_check_flag_builds_window_and_finds_the_icon(app, capsys):
     assert __version__ in capsys.readouterr().out
 
 
+def pick_lens(p, key):
+    i = p.lens_combo.findData(key)
+    assert i >= 0, key
+    p.lens_combo.setCurrentIndex(i)
+    p.lens_combo.activated.emit(i)
+
+
+def test_picking_a_lens_is_one_undo_step_and_sliding_keeps_its_name(app, win):
+    from phosphor_photo.core import lenses
+
+    open_ready(app, win)
+    p = win.panel
+    n = len(win.undo_stack)
+    pick_lens(p, "lens:Sirui Saturn / Venus 35 mm")
+    assert (win.state.squeeze, win.state.ana_format) == (1.575, "ff")
+    assert len(win.undo_stack) == n + 1
+    p._rows["squeeze"].nudge(-1)
+    assert win.state.squeeze == pytest.approx(1.57) and p.squeeze_spin.value() == pytest.approx(1.57)
+    assert win.state.lens == "Sirui Saturn / Venus 35 mm" and "Adjusted" in p.lens_note.text()
+    pick_lens(p, "lens:Sirui S35 1.33× (24 / 35 / 50 / 75)")
+    assert win.state.ana_format == "s35_crop"
+    p.save_lens_as("My 50")
+    assert [x.name for x in lenses.my_lenses()] == ["My 50"] and p.lens_combo.currentData() == "lens:My 50"
+    p._forget_lens()
+    assert lenses.my_lenses() == [] and win.state.squeeze == 1.33 and win.state.lens == ""
+    pick_lens(p, "off")
+    assert win.state.squeeze == 1.0 and win.state.ana_format == "ff"
+
+
+@pytest.mark.parametrize("rotate", [0, 1])
+def test_dragging_a_ring_measures_the_squeeze(app, win, rotate):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import Qt
+
+    open_ready(app, win)
+    win._mutate(lambda s: setattr(s, "rotate", rotate))
+    assert pump(app, lambda: win._last_preview.shape[0] > win._last_preview.shape[1]) if rotate else True
+    pump(app, timeout=0.3)
+    v = win.view
+    # a circle seen through a 1.6x lens is an ellipse 1.6 times longer across the squeeze
+    w, h = win._logical_size()
+    long, short = min(w, h) * 0.8, min(w, h) * 0.5
+    ew, eh = (long, short) if rotate else (short, long)
+    win.panel.measure_btn.click()
+    assert v.is_measuring()
+    a, b = (v.mapFromScene(QPointF(x, y)) for x, y in ((4, 4), (4 + ew, 4 + eh)))
+    QTest.mousePress(v.viewport(), Qt.MouseButton.LeftButton, pos=a)
+    QTest.mouseMove(v.viewport(), b)
+    QTest.mouseRelease(v.viewport(), Qt.MouseButton.LeftButton, pos=b)
+    assert not v.is_measuring()
+    assert win.state.squeeze == pytest.approx(1.6, abs=0.03)
+    win.panel.measure_btn.click()
+    QTest.keyClick(v, Qt.Key.Key_Escape)
+    assert not v.is_measuring() and win.state.squeeze == pytest.approx(1.6, abs=0.03)
+
+
 def test_anamorphic_controls_change_the_picture_and_apply_to_selected(app, win):
     from phosphor_photo.core.edits import load_sidecar
 
     open_ready(app, win)
     w0, h0 = win._logical_size()
     p = win.panel
-    p.squeeze_combo.setCurrentIndex(p.squeeze_combo.findData(2.0))
+    pick_lens(p, "x:2")
     assert win.state.squeeze == 2.0
     w1, h1 = win._logical_size()
     assert h1 == h0 and abs(w1 - 2 * w0) <= 1
@@ -255,7 +313,7 @@ def test_anamorphic_controls_change_the_picture_and_apply_to_selected(app, win):
     win.undo()
     assert win.state.ana_axis == "auto" and p.axis_combo.currentData() == "auto"
     p.squeeze_spin.setValue(1.42)  # custom value
-    assert win.state.squeeze == 1.42 and p.squeeze_combo.currentData() == -1.0
+    assert win.state.squeeze == 1.42 and p.lens_combo.currentData() == "custom"
     win.undo()
     assert win.state.squeeze == 2.0
     # the other photo gets the lens setting, not the grade
@@ -264,3 +322,51 @@ def test_anamorphic_controls_change_the_picture_and_apply_to_selected(app, win):
     win.apply_lens_to_selected()
     other = load_sidecar(win._folder / "b.dng")
     assert (other.squeeze, other.ana_format, other.exposure) == (2.0, "s35_crop", 0.0)
+
+
+def test_quick_edits_never_leave_the_picture_stale(app, win):
+    """Regression: a burst of edits could lose the last render and freeze the picture."""
+    open_ready(app, win)
+    for burst in range(25):
+        for i in range(6):
+            win._on_edited("squeeze", 1.2 + 0.02 * i + 0.01 * (burst % 5))
+            if i % 2:
+                app.processEvents()
+        want = win._logical_size()[0] / win._logical_size()[1]
+        assert pump(app, lambda: abs(win._last_preview.shape[1] / win._last_preview.shape[0] - want) < 0.03, timeout=5), burst
+
+
+def test_picture_follows_a_drag_instead_of_waiting_for_it_to_stop(app, win, monkeypatch):
+    from phosphor_photo.core import pipeline
+
+    open_ready(app, win)
+    pump(app, timeout=0.3)
+    real, shown = pipeline.render, []
+    monkeypatch.setattr(pipeline, "render", lambda *a, **k: (time.sleep(0.06), real(*a, **k))[1])
+    win.render_preview.result.connect(lambda *_: shown.append(1))
+    for i in range(40):  # events arrive faster than renders finish
+        win._on_edited("exposure", i * 0.02)
+        pump(app, timeout=0.02)
+    assert len(shown) >= 5
+
+
+def test_result_from_the_previous_photo_is_dropped(app, win):
+    open_ready(app, win)
+    pump(app, timeout=0.3)
+    shown = []
+    win.render_preview.result.connect(lambda *_: shown.append(1))
+    win.request_render()
+    win.render_preview.cancel()
+    pump(app, timeout=0.6)
+    assert not shown
+
+
+def test_drag_uses_a_small_preview_and_release_brings_the_sharp_one(app, win):
+    open_ready(app, win)
+    win._set_preview_edge(64)
+    assert pump(app, lambda: max(win._last_preview.shape[:2]) == 64)
+    win._begin_gesture()
+    win._on_edited("exposure", 0.5)
+    assert pump(app, lambda: max(win._last_preview.shape[:2]) == 32)
+    win._end_gesture()
+    assert pump(app, lambda: max(win._last_preview.shape[:2]) == 64)

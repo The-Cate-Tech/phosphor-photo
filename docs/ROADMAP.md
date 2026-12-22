@@ -17,8 +17,8 @@ Small on purpose. It fixes the most obvious gaps and proves the packaging.
 
 | what | why now | state |
 |---|---|---|
-| Anamorphic desqueeze, full frame and S35 (L2) | The author's own lenses need it, and few photo tools offer it | **merged**, needs checking on real anamorphic photos |
-| Side-panel fix: `+` buttons and reset icons were clipped | A visible bug in 0.1.1 | **merged** |
+| Anamorphic desqueeze, full frame and S35 (L2) | The author's own lenses need it, and few photo tools offer it | **in 0.1.2**, needs checking on real anamorphic photos |
+| Side-panel fix: `+` buttons and reset icons were clipped | A visible bug in 0.1.1 | **in 0.1.2** |
 | Crop and straighten (E4) | The biggest missing basic | not started |
 | RPM for Rocky / RHEL 10 and Fedora (L5) | The main target should have the native package | not started, plan in [PACKAGING.md](PACKAGING.md) |
 | Strip-metadata option on export | Exports can carry GPS | not started |

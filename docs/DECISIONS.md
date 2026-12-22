@@ -15,6 +15,7 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **Anamorphic desqueeze is part of geometry**, in this order: S35 crop, desqueeze, then the user's rotate and flip.
 - **The squeezed side is the photo's long side, not always its width.** Decoders turn sideways shots upright before the app sees them, so in a portrait shot the squeeze is vertical. The first version always stretched the width and would have distorted every portrait photo; tests now cover each camera orientation. A manual choice exists for photos cropped earlier or lenses mounted turned.
 - **Squeeze factor and sensor area are separate choices.** The factor belongs to the lens. Full frame or S35 only decides whether the centre 1.5× area is cut out.
+- **The lens list is a starting point, not the truth.** Printed squeeze factors are often a little off and can change with focus. We start at reported values where we found any, name the source, and give people a ring to measure with.
 - **Stretching is the default**, because it keeps every recorded pixel.
 - **The lens setting is not part of a look.** Pasting a grade must not undo a desqueeze, so it has its own "Apply to selected photos".
 - **Export size means the finished picture**, after crop and desqueeze.
@@ -25,6 +26,7 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **rawpy / LibRaw** for RAW decoding. The wheel has no GPL demosaic packs, so AMaZE is unavailable; DHT is used for full decodes and AHD for the fast half-size one.
 - **opencv-python-headless**, not opencv-python: the full wheel bundles its own Qt and fights PySide6's.
 - **CPU pipeline for 0.1.** numpy + OpenCV, optimised where profiling showed it mattered (tone-curve table lookup, LUT trilinear in flat planes). A GPU pipeline is the roadmap's big item and needs a design of its own.
+- **Renders run on a plain Python thread, not one Qt job object per render.** The first version could free a job while Qt was still finishing it, which lost results and froze the picture. Late results are now shown rather than dropped, so a drag looks live.
 - **Phosphor Icons via qtawesome (`ph.` prefix)**, as asked. Icon names are validated by `tests/test_icons.py` so a bad name can't ship.
 
 ## Safety and privacy

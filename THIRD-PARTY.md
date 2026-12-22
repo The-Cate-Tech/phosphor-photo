@@ -53,8 +53,8 @@ the tag matches the release.
 - **The Phosphor Icons font licence** is taken from the upstream project's stated MIT
   licence. qtawesome's wheel carries no separate licence file for that font. Confirm and add the notice.
 - **opencv-python-headless bundles OpenSSL 1.1.1k**, which is end-of-life. Phosphor Photo
-  makes no network connections, so it isn't reachable from here, but check whether the
-  AppImage carries it, and drop it if so.
+  makes no network connections, so it isn't reachable from here, but the
+  0.1.2 AppImage does carry OpenSSL 1.1 (from its base Python). Drop it in a later build.
 - **AI models** (later) are loaded by the user and never shipped, so their licences stay
   with their authors. See [docs/AI-MODELS.md](docs/AI-MODELS.md).
 - **Not shipped by Phosphor Photo:** NVIDIA CUDA / TensorRT libraries (for the later GPU

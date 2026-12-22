@@ -48,6 +48,7 @@ class EditState:
     input_space: str = "srgb"
 
     # ---- anamorphic lens: a property of the lens and the photo, not of a look
+    lens: str = ""  # name picked from the lens list; a label only, squeeze is what counts
     squeeze: float = 1.0  # the lens's squeeze factor; 1.0 = off
     ana_format: str = "ff"  # "ff" | "s35_crop" (S35 area of a full-frame file) | "s35_native" (already cropped)
     ana_fit: str = "width"  # "width" = stretch the squeezed side, "height" = shrink the other side
@@ -143,6 +144,7 @@ class EditState:
             base.ana_format = "ff"
         if base.ana_fit not in ANA_FITS:
             base.ana_fit = "width"
+        base.lens = base.lens[:80] if isinstance(base.lens, str) else ""
         if base.ana_axis not in ANA_AXES:
             base.ana_axis = "auto"
         return base
@@ -188,7 +190,7 @@ def load_sidecar(photo: str | os.PathLike) -> EditState:
 
 
 # Fields that make up a "look" you can copy between photos (everything except geometry).
-LENS_FIELDS = ("squeeze", "ana_format", "ana_fit", "ana_axis")
+LENS_FIELDS = ("lens", "squeeze", "ana_format", "ana_fit", "ana_axis")
 ANA_AXES = ("auto", "horizontal", "vertical")
 ANA_FORMATS = ("ff", "s35_crop", "s35_native")
 ANA_FITS = ("width", "height")

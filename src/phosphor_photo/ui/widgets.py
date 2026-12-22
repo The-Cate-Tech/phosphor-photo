@@ -97,6 +97,7 @@ class SliderRow(QWidget):
         top.addStretch(1)
         top.addWidget(self._value)
         self._minus, self._plus = _Nudge("−"), _Nudge("+")
+        self._top = top
         top.addSpacing(4)
         top.addWidget(self._minus)
         top.addWidget(self._plus)
@@ -125,6 +126,11 @@ class SliderRow(QWidget):
             b.setToolTip("Click: one step · Shift+click: ten steps · hold to repeat")
         self.setToolTip("Double-click to reset")
         self.set_value(default, emit=False)
+
+    def use_entry(self, w: QWidget) -> None:
+        """Show a typed-entry widget in place of the plain number."""
+        self._top.insertWidget(self._top.indexOf(self._value), w)
+        self._value.hide()
 
     def _to_slider(self, v: float) -> int:
         return int(round((v - self._lo) / self._step))

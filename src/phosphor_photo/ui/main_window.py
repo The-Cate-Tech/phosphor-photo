@@ -29,8 +29,8 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
-from ..core import loader, pipeline
-from ..core.edits import LENS_FIELDS, EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
+from ..core import lenses, loader, pipeline
+from ..core.edits import LENS_FIELDS, SQUEEZE_MAX, EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
 from . import icons, theme
 from .dialogs import ExportDialog
 from .panels import EditPanel
@@ -165,6 +165,9 @@ class MainWindow(QMainWindow):
         self.panel.autoExposure.connect(self._auto_exposure)
         self.panel.status.connect(lambda m: self.statusBar().showMessage(m, 6000))
         self.panel.applyLens.connect(self.apply_lens_to_selected)
+        self.panel.measureLens.connect(self.start_lens_measure)
+        self.view.measured.connect(self._lens_measured)
+        self.view.measureCancelled.connect(lambda: self.statusBar().showMessage("Measuring cancelled.", 3000))
 
         central = QWidget()
         cl = QVBoxLayout(central)
@@ -459,15 +462,24 @@ class MainWindow(QMainWindow):
     def _preview_source(self) -> tuple[np.ndarray, float]:
         src = self._source()
         st = self.state
-        key = (id(src.linear), self.preview_edge, st.squeeze, st.ana_format, st.ana_fit, st.ana_axis)
-        if self._preview_cache is None or self._preview_cache[0] != key:
-            # size the preview so the *finished* picture is about preview_edge long, whatever
-            # the desqueeze and S35 crop do to it
-            sh, sw = src.linear.shape[:2]
-            grow = max(pipeline.anamorphic_size(sw, sh, st)) / max(sh, sw)
-            arr, _ = loader.make_preview(src.linear, max(int(round(self.preview_edge / grow)), 1))
-            self._preview_cache = (key, arr, max(arr.shape[:2]) / self._full_long_edge())
-        return self._preview_cache[1], self._preview_cache[2]
+        # size the preview so the *finished* picture is about preview_edge long, whatever the
+        # desqueeze and S35 crop do to it
+        sh, sw = src.linear.shape[:2]
+        grow = max(pipeline.anamorphic_size(sw, sh, st)) / max(sh, sw)
+        if grow > 1.0:  # in steps, so dragging the squeeze slider can reuse the preview
+            grow = np.ceil(grow * 4) / 4
+        if self._gesture_base is not None:  # a control is being dragged: speed first, sharp on release
+            grow *= 2
+        edge = max(int(round(self.preview_edge / grow)), 1)
+        if self._preview_cache is None or self._preview_cache[0] is not src.linear:
+            self._preview_cache = (src.linear, {})
+        sizes = self._preview_cache[1]
+        if edge not in sizes:
+            if len(sizes) >= 4:
+                sizes.pop(next(iter(sizes)))
+            arr, _ = loader.make_preview(src.linear, edge)
+            sizes[edge] = (arr, max(arr.shape[:2]) / self._full_long_edge())
+        return sizes[edge]
 
     def _render_state(self) -> EditState:
         if self.show_original:
@@ -496,6 +508,9 @@ class MainWindow(QMainWindow):
         self._settle.start()
 
     def _on_preview(self, d: np.ndarray, scale: float) -> None:
+        lw, lh = self._logical_size()
+        if abs(np.log((d.shape[1] / d.shape[0]) / (lw / lh))) > 0.3:
+            return  # rendered before a rotate or a big change of shape; the right one is on its way
         self.lbl_time.setText(f"render {1000 * (time.perf_counter() - self._t_request):.0f} ms   ")
         self._last_preview = d
         self._showing_full = False
@@ -585,6 +600,7 @@ class MainWindow(QMainWindow):
         if base is not None and base != self.state:
             self._push_undo(base)
             self._update_actions()
+            self.request_render()  # the drag used a smaller preview
 
     def _mutate(self, fn) -> None:
         """One undoable change made by code (a button, a menu) instead of a control."""
@@ -666,6 +682,27 @@ class MainWindow(QMainWindow):
         for i, p in enumerate(self.folder_files):
             self._mark_item(self.filmstrip.item(i), p)
         self.statusBar().showMessage(f"Look pasted to this photo and {done} other{'s' if done != 1 else ''}.", 5000)
+
+    def start_lens_measure(self) -> None:
+        if self._source() is None:
+            self.statusBar().showMessage("Open a photo first.", 4000)
+            return
+        self.view.start_measure()
+        self.statusBar().showMessage(
+            "Drag from corner to corner so the ring fits something round that faces the camera. Esc cancels.", 30000
+        )
+
+    def _lens_measured(self, r) -> None:
+        sh, sw = self._source().linear.shape[:2]
+        vertical = pipeline.squeezed_vertically(sw, sh, self.state) != bool(self.state.rotate % 2)
+        v = lenses.measured_squeeze(r.width(), r.height(), self.state.squeeze, vertical)
+        if not 1.02 <= v <= SQUEEZE_MAX:
+            self.statusBar().showMessage(
+                f"That works out to {v:.2f}×, which isn't a likely squeeze. Try something rounder, facing the camera.", 9000
+            )
+            return
+        self.panel.set_measured(v)
+        self.statusBar().showMessage(f"Measured {v:.3f}×. Fine-tune with − and +, or save it as your lens.", 9000)
 
     def apply_lens_to_selected(self) -> None:
         if self.path is None:
@@ -803,6 +840,6 @@ class MainWindow(QMainWindow):
     def closeEvent(self, e):
         self._flush_save()
         self.settings.setValue("geometry", self.saveGeometry())
-        self.render_preview.cancel()
-        self.render_full.cancel()
+        self.render_preview.shutdown()
+        self.render_full.shutdown()
         e.accept()

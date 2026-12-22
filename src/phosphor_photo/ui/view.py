@@ -10,14 +10,18 @@ true 1:1.
 
 from __future__ import annotations
 
-from PySide6.QtCore import QPointF, Qt, Signal
-from PySide6.QtGui import QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QTransform
+from PySide6.QtWidgets import QGraphicsEllipseItem, QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
+
+from . import theme
 
 
 class ImageView(QGraphicsView):
     zoomChanged = Signal(float)  # current scale in full-resolution pixels
     doubleClicked = Signal()
+    measured = Signal(QRectF)  # the box drawn round something, in finished-picture pixels
+    measureCancelled = Signal()
 
     MIN_ZOOM, MAX_ZOOM = 0.02, 8.0
 
@@ -28,6 +32,15 @@ class ImageView(QGraphicsView):
         self._item = QGraphicsPixmapItem()
         self._item.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
         self._scene.addItem(self._item)
+        self._ring = QGraphicsEllipseItem()
+        pen = QPen(QColor(theme.ACCENT), 2)
+        pen.setCosmetic(True)  # the same thickness at any zoom
+        self._ring.setPen(pen)
+        self._ring.setZValue(10)
+        self._ring.hide()
+        self._scene.addItem(self._ring)
+        self._measuring = False
+        self._from: QPointF | None = None
         self._fit = True
         self._logical = (1, 1)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
@@ -44,7 +57,8 @@ class ImageView(QGraphicsView):
         lw, lh = logical_size
         self._logical = (lw, lh)
         self._item.setPixmap(QPixmap.fromImage(img))
-        self._item.setScale(lw / max(img.width(), 1))
+        # both ways separately: while a slider is dragged the picture may be one step behind
+        self._item.setTransform(QTransform.fromScale(lw / max(img.width(), 1), lh / max(img.height(), 1)))
         self._scene.setSceneRect(0, 0, lw, lh)
         if self._fit:
             self.fit()
@@ -97,6 +111,59 @@ class ImageView(QGraphicsView):
         else:
             self.fit()
 
+    # ---- measuring
+    def is_measuring(self) -> bool:
+        return self._measuring
+
+    def start_measure(self) -> None:
+        """The next drag draws an ellipse instead of panning, then `measured` is emitted once."""
+        self._measuring, self._from = True, None
+        self._ring.hide()
+        self.setDragMode(QGraphicsView.DragMode.NoDrag)
+        self.viewport().setCursor(Qt.CursorShape.CrossCursor)
+        self.setFocus()
+
+    def stop_measure(self) -> None:
+        self._measuring, self._from = False, None
+        self._ring.hide()
+        self.viewport().unsetCursor()
+        self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
+
+    def mousePressEvent(self, e):
+        if self._measuring and e.button() == Qt.MouseButton.LeftButton:
+            self._from = self.mapToScene(e.position().toPoint())
+            self._ring.setRect(QRectF(self._from, self._from))
+            self._ring.show()
+            return
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._measuring:
+            if self._from is not None:
+                self._ring.setRect(QRectF(self._from, self.mapToScene(e.position().toPoint())).normalized())
+            return
+        super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        if self._measuring and e.button() == Qt.MouseButton.LeftButton and self._from is not None:
+            r = QRectF(self._from, self.mapToScene(e.position().toPoint())).normalized()
+            z = self.zoom()
+            self._from = None
+            if min(r.width(), r.height()) * z < 12:  # a click or a twitch: let them try again
+                self._ring.hide()
+                return
+            self.stop_measure()
+            self.measured.emit(r)
+            return
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if self._measuring and e.key() == Qt.Key.Key_Escape:
+            self.stop_measure()
+            self.measureCancelled.emit()
+            return
+        super().keyPressEvent(e)
+
     # ---- events
     def wheelEvent(self, e):
         if not self.has_image():
@@ -116,4 +183,6 @@ class ImageView(QGraphicsView):
             self.fit()
 
     def mouseDoubleClickEvent(self, e):
+        if self._measuring:
+            return
         self.doubleClicked.emit()

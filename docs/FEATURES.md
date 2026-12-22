@@ -137,7 +137,7 @@ quotes are our working names; we don't use Adobe's feature names (see LICENSING.
 | ID | Feature | Why | State |
 |---|---|---|---|
 | L1 | Panasonic V-Log / V-Gamut stills | Log stills are awkward nearly everywhere, and hybrid shooters have them | **Released in 0.1.0's code, first downloadable in 0.1.1.** Still to be tried on a real V-Log photo |
-| L2 | Anamorphic desqueeze for full-frame and S35 lenses, any factor to 2.5× | Oddball lenses are the author's daily gear | **On `main`.** First download that has it: the next release |
+| L2 | Anamorphic desqueeze for full-frame and S35 lenses, any factor to 2.5× | Oddball lenses are the author's daily gear | **In 0.1.2**, with a lens list and a measuring ring |
 | L3 | Colour that matches Phosphor Film: same LUTs, same V-Log, same lens settings | Stills and footage from one shoot should match | 0.3 onward |
 | L4 | Plain-language commands from a local model ("warm the skin, leave the sky") | Lowers the barrier without hiding the controls | 0.6. The model proposes slider values; you see a preview and accept. See [AI-MODELS.md](AI-MODELS.md) |
 | L5 | First-class RPM and AppImage, tested on Rocky | Rocky, RHEL and Fedora are usually an afterthought | AppImage **released**. RPM in 0.2 |

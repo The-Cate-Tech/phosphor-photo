@@ -34,7 +34,11 @@ PHOSPHOR_TEST_RAW=/path/to/photo.RW2 QT_QPA_PLATFORM=offscreen python -m pytest 
 
 Desqueeze (on `main` since 2026-12-22): sizes, S35 crop, round subjects staying round in JPEGs of
 four camera orientations, RAW orientation, and a Lumix S5IIX RW2 through the window and export.
-104 tests pass, 1 skipped without a real RAW. **Not tested:** a photo from a real anamorphic lens.
+127 tests pass, 1 skipped without a real RAW. **Not tested:** a photo from a real anamorphic lens.
+
+A 0.1.2 AppImage was also built and tested headless on a Debian-family machine on 2026-12-22:
+self-check, icon, and an RW2 opened, desqueezed and exported with its bundled Python. The release
+file still gets built and checked on Rocky.
 
 ## How planned features will be tested
 

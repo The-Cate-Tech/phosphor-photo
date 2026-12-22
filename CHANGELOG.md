@@ -1,13 +1,21 @@
 # Changelog
 
-## Unreleased
+## 0.1.2 (2026-12-22)
 
-- **Anamorphic desqueeze** (new Anamorphic section). Presets 1.25×, 1.33×, 1.5×, 1.55×, 1.6×, 1.65×,
-  1.8× and 2×, or any value to 2.5×. Sensor area: full frame, an S35 lens on a full-frame photo
-  (keeps the centre 1.5× area, so vignetted edges go), or a photo already cropped to S35 in camera.
-  Works for photos shot with the camera held sideways. Desqueeze by stretching (keeps all detail) or
-  by shrinking the other side. Saved per photo, kept in before/after, and **Apply to selected
-  photos** copies it across a shoot without touching the grades. Export size means the finished picture.
+- **Fix: the picture could stop updating.** Quick edits could lose a finished render, and the
+  preview then stayed frozen until the photo was reopened. This bug is in 0.1.1.
+- **Sliders are live.** The picture now follows a slider while you drag it, on a smaller preview
+  that sharpens when you let go. Before, a fast drag showed nothing until you stopped.
+- **Anamorphic desqueeze** (new Anamorphic section):
+  - A lens list with Sirui lenses, starting at reported real values where we found them
+    ([docs/LENSES.md](docs/LENSES.md)), plus plain factors.
+  - A fine squeeze slider with `−` / `+` (0.005 steps), or type an exact value up to 2.5×.
+  - **Measure from something round:** drag a ring round a wheel or plate and the squeeze is set.
+  - **My lenses:** save a measured squeeze under a name.
+  - Full frame, an S35 lens on a full-frame photo (keeps the centre 1.5× area), or already cropped
+    to S35 in camera. Works for photos shot with the camera held sideways.
+  - Saved per photo, kept in before/after, and **Apply to selected photos** covers a whole shoot
+    without touching the grades. Export size means the finished picture.
 - Fix: the side panel was a few pixels too wide, clipping the `+` buttons and reset icons.
 
 Documentation:

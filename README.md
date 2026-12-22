@@ -11,7 +11,7 @@ to the photo as a small `.phph` file.
 It exists because RW2 (Panasonic Lumix) support is thin outside Windows. RAW decoding is
 LibRaw's, and the editing is Phosphor Photo's own.
 
-> **Status: 0.1.1, first released version.** It runs and it's tested (see
+> **Status: 0.1.2, early.** It runs and it's tested (see
 > [docs/TESTING.md](docs/TESTING.md)), but it's young. Read "What it doesn't do yet" below
 > before you trust it with an important job.
 
@@ -20,7 +20,7 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | | |
 |---|---|
 | **Input** | tell it a photo is Panasonic V-Log / V-Gamut and it converts it before grading (colours outside sRGB clip for now) |
-| **Anamorphic** | desqueeze 1.25× to 2× (or any value to 2.5×) for full-frame and S35 lenses, landscape or portrait; apply to a whole shoot. *On `main`, not in the 0.1.1 download* |
+| **Anamorphic** | desqueeze for full-frame and S35 lenses, landscape or portrait: Sirui lens list, fine slider, measure the squeeze from anything round, save your own lenses, apply to a whole shoot ([lenses](docs/LENSES.md)) |
 | **Light** | exposure, contrast, highlights, shadows, whites, blacks, auto exposure |
 | **Colour** | temperature and tint (relative, not Kelvin), vibrance, saturation |
 | **HSL** | hue, saturation and luminance for eight colour bands |
@@ -115,6 +115,7 @@ renders the full-size image (a moment after you stop moving things) and that's t
 - `<photo>.phph` beside each photo you've edited. JSON, human-readable, safe to delete (the
   photo is unaffected; you lose the edits). A photo back at its defaults has no file.
 - Your LUTs, copied into `~/.local/share/phosphor-photo/luts/`.
+- Lenses you save, in `~/.local/share/phosphor-photo/lenses.json`.
 - Exports, where you say.
 - Window and preview-quality preferences, in the usual Qt settings location.
 

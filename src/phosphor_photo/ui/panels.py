@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QPushButton,
     QScrollArea,
@@ -21,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core import colorspaces
+from ..core import colorspaces, lenses
 from ..core import lut as lutlib
 from ..core.edits import HSL_BANDS, LENS_FIELDS, SQUEEZE_MAX, EditState
 from ..core.pipeline import SQUEEZE_PRESETS
@@ -37,6 +38,7 @@ class EditPanel(QScrollArea):
     resetGroup = Signal(list)  # field names to put back to default
     autoExposure = Signal()
     status = Signal(str)
+    measureLens = Signal()  # draw a ring on the picture to find the squeeze
     applyLens = Signal()  # copy this photo's anamorphic setting to the other selected photos
 
     def __init__(self, parent=None):
@@ -47,6 +49,7 @@ class EditPanel(QScrollArea):
         self.setMaximumWidth(380)
         self._rows: dict[str, SliderRow] = {}
         self._syncing = False
+        self._lens_name = ""
 
         host = QWidget()
         self._lay = QVBoxLayout(host)
@@ -68,6 +71,8 @@ class EditPanel(QScrollArea):
         self._build_lut()
         self._build_detail()
         self._build_effects()
+        self._fill_lenses()
+        self._sync_lens()
         self._lay.addStretch(1)
         for c in host.findChildren(QComboBox):  # long item names must not widen the panel
             c.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -133,26 +138,52 @@ class EditPanel(QScrollArea):
     def _build_anamorphic(self) -> None:
         s = self._section("Anamorphic", list(LENS_FIELDS), expanded=False)
 
-        s.add(QLabel("Lens squeeze"))
-        row = QHBoxLayout()
-        self.squeeze_combo = QComboBox()
-        self.squeeze_combo.addItem("Off (spherical lens)", 1.0)
-        for f in SQUEEZE_PRESETS:
-            self.squeeze_combo.addItem(f"{f:g}×", f)
-        self.squeeze_combo.addItem("Custom", -1.0)
-        self.squeeze_combo.setToolTip("The squeeze factor printed on your anamorphic lens or adapter.")
-        self.squeeze_combo.currentIndexChanged.connect(self._squeeze_picked)
+        s.add(QLabel("Lens"))
+        self.lens_combo = QComboBox()
+        self.lens_combo.setMaxVisibleItems(24)
+        self.lens_combo.setToolTip("Pick a lens to get a starting squeeze, then slide or measure to fine-tune it.")
+        self.lens_combo.activated.connect(self._lens_picked)
+        s.add(self.lens_combo)
+
+        row = self._row(s, "squeeze", "Squeeze", 1.0, SQUEEZE_MAX, 1.0, 0.005, 3, "×")
         self.squeeze_spin = QDoubleSpinBox()
         self.squeeze_spin.setRange(1.0, SQUEEZE_MAX)
-        self.squeeze_spin.setDecimals(2)
-        self.squeeze_spin.setSingleStep(0.01)
+        self.squeeze_spin.setDecimals(3)
+        self.squeeze_spin.setSingleStep(0.005)
         self.squeeze_spin.setSuffix("×")
+        self.squeeze_spin.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+        self.squeeze_spin.setAlignment(Qt.AlignmentFlag.AlignRight)
+        self.squeeze_spin.setFixedWidth(74)
         self.squeeze_spin.setKeyboardTracking(False)
-        self.squeeze_spin.setToolTip("Exact squeeze factor (1.00 = off)")
+        self.squeeze_spin.setToolTip("Type an exact squeeze (1.000 = off)")
         self.squeeze_spin.valueChanged.connect(self._squeeze_typed)
-        row.addWidget(self.squeeze_combo, 1)
-        row.addWidget(self.squeeze_spin)
-        s.add(row)
+        row.use_entry(self.squeeze_spin)
+        row.changed.connect(self._squeeze_slid)
+
+        self.measure_btn = QPushButton("Measure from something round…")
+        self.measure_btn.setIcon(icons.icon("ph.circle-dashed", theme.LABEL))
+        self.measure_btn.setToolTip(
+            "Drag a ring round a wheel, plate, clock or ball that faces the camera.\n"
+            "The squeeze is set so it comes out round. Esc cancels."
+        )
+        self.measure_btn.clicked.connect(self.measureLens)
+        s.add(self.measure_btn)
+
+        self.lens_note = QLabel("")
+        self.lens_note.setObjectName("dim")
+        self.lens_note.setWordWrap(True)
+        s.add(self.lens_note)
+
+        mine = QHBoxLayout()
+        self.save_lens_btn = QPushButton("Save as my lens…")
+        self.save_lens_btn.setToolTip("Remember this squeeze and sensor area under a name")
+        self.save_lens_btn.clicked.connect(self._save_lens)
+        self.forget_lens_btn = QPushButton("Forget")
+        self.forget_lens_btn.setToolTip("Remove this lens from My lenses. Photos keep their squeeze.")
+        self.forget_lens_btn.clicked.connect(self._forget_lens)
+        mine.addWidget(self.save_lens_btn, 1)
+        mine.addWidget(self.forget_lens_btn)
+        s.add(mine)
 
         s.add(QLabel("Sensor area"))
         self.format_combo = QComboBox()
@@ -204,26 +235,137 @@ class EditPanel(QScrollArea):
             self.edited.emit(field, value)
             self.end.emit()
 
-    def _squeeze_picked(self, _i) -> None:
-        v = self.squeeze_combo.currentData()
-        if v is None or v < 0:  # "Custom": just let them type in the box
-            self.squeeze_spin.setFocus()
+    # ---- lens list. Item data: "off", "x:<factor>", "lens:<name>" or "custom"
+    def _fill_lenses(self) -> None:
+        c = self.lens_combo
+        c.clear()
+        c.addItem("Off (ordinary lens)", "off")
+
+        def heading(text: str) -> None:
+            c.addItem(f"───  {text}  ───", "heading")
+            c.model().item(c.count() - 1).setEnabled(False)
+
+        mine = lenses.my_lenses()
+        if mine:
+            heading("My lenses")
+            for x in mine:
+                c.addItem(f"{x.name}  ({x.squeeze:g}×)", f"lens:{x.name}")
+        heading("Sirui")
+        for x in lenses.BUILT_IN:
+            c.addItem(x.name, f"lens:{x.name}")
+        heading("By squeeze")
+        for f in SQUEEZE_PRESETS:
+            c.addItem(f"{f:g}×", f"x:{f:g}")
+        c.addItem("Custom", "custom")
+
+    def _sync_lens(self) -> None:
+        """Make the list, note and buttons agree with the current name and squeeze."""
+        name, sq = self._lens_name, self.squeeze_spin.value()
+        i = self.lens_combo.findData(f"lens:{name}") if name else -1
+        if i < 0:
+            i = self.lens_combo.findData("off" if sq <= 1.0 else f"x:{sq:g}")
+        if i < 0:
+            i = self.lens_combo.findData("custom")
+        self.lens_combo.setCurrentIndex(i)
+        lens = lenses.find(name)
+        note = lens.note if lens else ""
+        if lens and abs(lens.squeeze - sq) > 1e-6:
+            note = f"Adjusted from {lens.squeeze:g}×. " + note
+        self.lens_note.setText(note)
+        self.lens_note.setVisible(bool(note))
+        self.save_lens_btn.setEnabled(sq > 1.0)
+        self.forget_lens_btn.setVisible(any(x.name == name for x in lenses.my_lenses()))
+
+    def _emit_lens(self, **values) -> None:
+        """Several lens fields as one undo step."""
+        if self._syncing:
             return
-        if abs(self.squeeze_spin.value() - v) > 1e-6:
-            self.squeeze_spin.setValue(v)  # emits through _squeeze_typed
+        self.begin.emit()
+        for f, v in values.items():
+            self.edited.emit(f, v)
+        self.end.emit()
+
+    def _show_squeeze(self, v: float) -> None:
+        was, self._syncing = self._syncing, True
+        self.squeeze_spin.setValue(v)
+        self._rows["squeeze"].set_value(v)
+        self._syncing = was
+
+    def _lens_picked(self, _i=0) -> None:
+        key = self.lens_combo.currentData() or "custom"
+        if key == "custom":
+            self.squeeze_spin.setFocus()
+            self.squeeze_spin.selectAll()
+            return
+        fmt = self.format_combo.currentData()
+        if key == "off":
+            name, sq = "", 1.0
+            fmt = "ff" if fmt == "s35_crop" else fmt
+        elif key.startswith("x:"):
+            name, sq = "", float(key[2:])
         else:
-            self._lens_emit("squeeze", float(v))
+            lens = lenses.find(key[5:])
+            if lens is None:
+                return
+            name, sq = lens.name, lens.squeeze
+            if fmt != "s35_native":  # a photo already cropped in camera stays that way
+                fmt = lens.ana_format
+        self._lens_name = name
+        self._show_squeeze(sq)
+        was, self._syncing = self._syncing, True
+        self.format_combo.setCurrentIndex(max(self.format_combo.findData(fmt), 0))
+        self._syncing = was
+        self._sync_lens()
+        self._emit_lens(lens=name, squeeze=sq, ana_format=fmt)
 
     def _squeeze_typed(self, v: float) -> None:
-        self._sync_squeeze_combo(v)
-        self._lens_emit("squeeze", round(float(v), 3))
+        if self._syncing:
+            return
+        self._show_squeeze(v)
+        self._sync_lens()
+        self._emit_lens(squeeze=round(float(v), 3))
 
-    def _sync_squeeze_combo(self, v: float) -> None:
-        idx = next((i for i in range(self.squeeze_combo.count() - 1)
-                    if abs(self.squeeze_combo.itemData(i) - v) < 1e-6), self.squeeze_combo.count() - 1)
-        was = self.squeeze_combo.blockSignals(True)
-        self.squeeze_combo.setCurrentIndex(idx)
-        self.squeeze_combo.blockSignals(was)
+    def _squeeze_slid(self, v: float) -> None:
+        if self._syncing:
+            return
+        was, self._syncing = self._syncing, True
+        self.squeeze_spin.setValue(v)
+        self._syncing = was
+        self._sync_lens()
+
+    def set_measured(self, v: float) -> None:
+        self._squeeze_typed(v)
+
+    def _save_lens(self) -> None:
+        old = self._lens_name if self.forget_lens_btn.isVisibleTo(self) else ""
+        name, ok = QInputDialog.getText(self, "Save as my lens", "Name for this lens:", text=old)
+        if ok:
+            self.save_lens_as(name)
+
+    def save_lens_as(self, name: str) -> None:
+        try:
+            lens = lenses.save_lens(name, self.squeeze_spin.value(), self.format_combo.currentData())
+        except (ValueError, OSError) as e:
+            self.status.emit(f"Couldn't save the lens: {e}")
+            return
+        self._lens_name = lens.name
+        self._fill_lenses()
+        self._sync_lens()
+        self._emit_lens(lens=lens.name)
+        self.status.emit(f"Saved {lens.name} at {lens.squeeze:g}×.")
+
+    def _forget_lens(self) -> None:
+        name = self._lens_name
+        try:
+            lenses.forget_lens(name)
+        except OSError as e:
+            self.status.emit(f"Couldn't forget the lens: {e}")
+            return
+        self._lens_name = ""
+        self._fill_lenses()
+        self._sync_lens()
+        self._emit_lens(lens="")
+        self.status.emit(f"Forgot {name}. This photo keeps its squeeze.")
 
     def set_lens_info(self, text: str) -> None:
         self.lens_info.setText(text)
@@ -372,7 +514,8 @@ class EditPanel(QScrollArea):
             self.curve.set_points(st.curve)
             self.input_combo.setCurrentIndex(max(self.input_combo.findData(st.input_space), 0))
             self.squeeze_spin.setValue(st.squeeze)
-            self._sync_squeeze_combo(st.squeeze)
+            self._lens_name = st.lens
+            self._sync_lens()
             self.format_combo.setCurrentIndex(max(self.format_combo.findData(st.ana_format), 0))
             self.fit_combo.setCurrentIndex(max(self.fit_combo.findData(st.ana_fit), 0))
             self.axis_combo.setCurrentIndex(max(self.axis_combo.findData(st.ana_axis), 0))

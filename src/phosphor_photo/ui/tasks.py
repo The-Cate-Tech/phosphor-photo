@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import numpy as np
@@ -29,37 +30,29 @@ class _RenderSignals(QObject):
     done = Signal(int, object, float, str)  # generation, picture or None, scale, error
 
 
-class _RenderJob(QRunnable):
-    def __init__(self, gen: int, src: np.ndarray, state: EditState, scale: float):
-        super().__init__()
-        self.setAutoDelete(False)
-        self.signals = _RenderSignals()
-        self._args = (gen, src, state, scale)
-
-    def run(self) -> None:
-        gen, src, state, scale = self._args
-        try:
-            out = pipeline.render(src, state, scale=scale)
-            self.signals.done.emit(gen, out, scale, "")
-        except Exception:  # a bad edit must never kill the app; the message goes to the status bar
-            self.signals.done.emit(gen, None, scale, traceback.format_exc(limit=3))
-
-
 class RenderController(QObject):
     """One render at a time, always the newest request: while a render runs, newer requests
-    replace each other, and only the latest is started afterwards. Stale results are dropped."""
+    replace each other, and only the latest is started afterwards.
+
+    A result that's already out of date is still shown, so the picture follows a slider while
+    it's being dragged. Results from before a cancel() (another photo) are dropped.
+
+    A plain Python worker thread and one signal object that lives as long as the controller do
+    the work. The first version made a new QRunnable per render and let go of the old one while
+    Qt was still finishing it; under quick edits that lost results and froze the picture."""
 
     result = Signal(object, float)  # picture, scale
     failed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._pool = QThreadPool(self)
-        self._pool.setMaxThreadCount(1)
+        self._worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="render")
+        self._signals = _RenderSignals()
+        self._signals.done.connect(self._finished)  # queued: emitted by the worker, runs here
         self._gen = 0
+        self._cancelled = 0  # results up to this generation aren't wanted
         self._pending: tuple | None = None
         self._busy = False
-        self._job: _RenderJob | None = None
 
     def request(self, src: np.ndarray, state: EditState, scale: float) -> None:
         self._gen += 1
@@ -69,24 +62,38 @@ class RenderController(QObject):
 
     def cancel(self) -> None:
         self._gen += 1
+        self._cancelled = self._gen
         self._pending = None
+
+    def shutdown(self) -> None:
+        self.cancel()
+        self._worker.shutdown(wait=False, cancel_futures=True)
 
     def _kick(self) -> None:
         if self._pending is None:
             return
-        gen, src, state, scale = self._pending
-        self._pending = None
+        job, self._pending = self._pending, None
         self._busy = True
-        self._job = _RenderJob(gen, src, state, scale)
-        self._job.signals.done.connect(self._finished)
-        self._pool.start(self._job)
+        self._worker.submit(self._run, *job)
+
+    def _run(self, gen: int, src: np.ndarray, state: EditState, scale: float) -> None:
+        out, err = None, ""
+        try:
+            out = pipeline.render(src, state, scale=scale)
+        except Exception:  # a bad edit must never kill the app; the message goes to the status bar
+            err = traceback.format_exc(limit=3)
+        try:
+            self._signals.done.emit(gen, out, scale, err)
+        except RuntimeError:
+            pass  # the window closed while this was rendering
 
     def _finished(self, gen: int, out, scale: float, err: str) -> None:
         self._busy = False
-        if err:
-            self.failed.emit(err)
-        elif gen == self._gen and out is not None:
-            self.result.emit(out, scale)
+        if gen > self._cancelled:
+            if err:
+                self.failed.emit(err)
+            elif out is not None:
+                self.result.emit(out, scale)
         self._kick()
 
 
