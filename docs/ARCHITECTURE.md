@@ -1,6 +1,6 @@
 # Architecture: now, and what has to change
 
-## Now (0.1.1)
+## Now (0.2.0)
 
 Python and PySide6. LibRaw decodes, numpy and OpenCV process whole images on the CPU in a
 fixed order, and a JSON sidecar (`.phph`) stores the settings. It's simple, tested and right

@@ -27,7 +27,7 @@ Newest decisions go at the bottom of each section. If you change one, say why he
 - **opencv-python-headless**, not opencv-python: the full wheel bundles its own Qt and fights PySide6's.
 - **CPU pipeline for 0.1.** numpy + OpenCV, optimised where profiling showed it mattered (tone-curve table lookup, LUT trilinear in flat planes). A GPU pipeline is the roadmap's big item and needs a design of its own.
 - **Renders run on a plain Python thread, not one Qt job object per render.** The first version could free a job while Qt was still finishing it, which lost results and froze the picture. Late results are now shown rather than dropped, so a drag looks live.
-- **Phosphor Icons via qtawesome (`ph.` prefix)**, as asked. Icon names are validated by `tests/test_icons.py` so a bad name can't ship.
+- **Phosphor Icons, as the few SVG files we use** (qtawesome until 0.1.2). One less dependency, and the licence text ships beside them. Icon names are validated by `tests/test_icons.py` so a bad name can't ship.
 
 ## Safety and privacy
 
@@ -62,3 +62,14 @@ These are decisions about direction. No code exists for them yet.
 - **P12. 0.2 stays small.** Desqueeze, crop, RPM, bug pass. Shipping often matters more for a young project than one enormous release.
 - **P13. Text, vectors, layer styles and CMYK are last, and first to be cut.** Other programs do them well, and few photographers choose an editor for them.
 - **P14. We don't claim to be the only one.** The first description said no such tool exists. Checking showed that some do, on Windows, and that RapidRAW is close on Linux. [LANDSCAPE.md](LANDSCAPE.md) says so, because a claim that one search disproves costs more trust than it earns.
+
+## 0.2.0
+
+- **The RPM carries its own libraries**, because a standard Rocky 10 has no EPEL. Reasons and the price: [PACKAGING.md](PACKAGING.md).
+- **OpenCV is compiled by us.** The PyPI wheel's Intel IPP is closed source and doesn't sit with the GPL. 0.1.1 and 0.1.2 used that wheel.
+- **App ID `io.github.the_cate_tech.PhosphorPhoto`**, like the rest of the suite. Changed now because it can't be changed quietly once stores know it.
+- **Crop is stored as fractions of the straightened picture**, so it survives any size and any later change to the preview.
+- **Straightening never leaves blank corners:** it uses the largest frame of the same shape that fits.
+- **Turning or mirroring keeps the crop on the same part of the picture.**
+- **Location is left out of exports by default.** People publish photos without thinking of GPS; someone who wants it can choose it.
+- **Store pictures use drawn scenes** (`scripts/make-demo-photos.py`), so they hold nobody else's work.

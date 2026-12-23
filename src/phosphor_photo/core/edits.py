@@ -15,6 +15,8 @@ import os
 from dataclasses import dataclass, field, fields, asdict
 from pathlib import Path
 
+from .crop import RATIO_KEYS
+
 SIDECAR_SUFFIX = ".phph"
 SIDECAR_VERSION = 1
 
@@ -33,6 +35,10 @@ def _bands() -> list:
     return [0.0] * len(HSL_BANDS)
 
 
+def _full_frame() -> list:
+    return [0.0, 0.0, 1.0, 1.0]
+
+
 def _curve() -> list:
     return [[0.0, 0.0], [1.0, 1.0]]
 
@@ -43,6 +49,9 @@ class EditState:
     rotate: int = 0  # quarter turns clockwise, 0..3
     flip_h: bool = False
     flip_v: bool = False
+    angle: float = 0.0  # straighten, degrees clockwise, -20..20
+    crop: list = field(default_factory=_full_frame)  # x, y, w, h as fractions of the straightened picture
+    crop_ratio: str = "free"  # the shape the crop frame is locked to (core/crop.py)
 
     # ---- what the file's pixel values mean ("srgb" or "vlog"); a property of the photo, not of a look
     input_space: str = "srgb"
@@ -124,7 +133,11 @@ class EditState:
                 elif isinstance(default, str):
                     setattr(base, f.name, str(value))
                 elif isinstance(default, list):
-                    if f.name == "curve":
+                    if f.name == "crop":
+                        x, y, w, h = (float(v) for v in value)
+                        if 0 <= x < 1 and 0 <= y < 1 and 0.001 <= w <= 1 and 0.001 <= h <= 1 and x + w <= 1.0001 and y + h <= 1.0001:
+                            base.crop = [x, y, min(w, 1 - x), min(h, 1 - y)]
+                    elif f.name == "curve":
                         pts = [[float(p[0]), float(p[1])] for p in value]
                         if len(pts) >= 2:
                             setattr(base, f.name, pts)
@@ -135,6 +148,10 @@ class EditState:
             except (TypeError, ValueError, IndexError):
                 continue
         base.rotate %= 4
+        if not (-ANGLE_MAX <= base.angle <= ANGLE_MAX):  # also catches NaN
+            base.angle = 0.0
+        if base.crop_ratio not in RATIO_KEYS:
+            base.crop_ratio = "free"
         if base.input_space not in ("srgb", "vlog"):
             base.input_space = "srgb"
         if not (1.0 <= base.squeeze <= SQUEEZE_MAX):  # also catches NaN
@@ -190,13 +207,15 @@ def load_sidecar(photo: str | os.PathLike) -> EditState:
 
 
 # Fields that make up a "look" you can copy between photos (everything except geometry).
+CROP_FIELDS = ("angle", "crop", "crop_ratio")
+ANGLE_MAX = 20.0
 LENS_FIELDS = ("lens", "squeeze", "ana_format", "ana_fit", "ana_axis")
 ANA_AXES = ("auto", "horizontal", "vertical")
 ANA_FORMATS = ("ff", "s35_crop", "s35_native")
 ANA_FITS = ("width", "height")
 SQUEEZE_MAX = 2.5
 
-LOOK_FIELDS = [f.name for f in fields(EditState) if f.name not in ("rotate", "flip_h", "flip_v", "input_space", *LENS_FIELDS)]
+LOOK_FIELDS = [f.name for f in fields(EditState) if f.name not in ("rotate", "flip_h", "flip_v", "input_space", *CROP_FIELDS, *LENS_FIELDS)]
 
 
 def apply_look(target: EditState, source: EditState) -> EditState:

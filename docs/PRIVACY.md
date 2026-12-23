@@ -5,8 +5,14 @@ download. It reads the photos you open and writes only: `.phph` sidecars beside 
 photos, copies of LUTs you import (`~/.local/share/phosphor-photo/luts/`), lenses you save (`lenses.json` beside them), your exports,
 and window settings. `install.sh` downloads Python packages from PyPI once, at install time.
 
-Exports copy the camera's EXIF (which can contain GPS) if exiftool is installed; check
-before publishing. A "strip metadata" option is planned for 0.2.
+Exports copy the camera's data if exiftool is installed, and you choose how much:
+
+- **Keep, without location** (the default): no GPS, no place names, and none of the camera maker's
+  private notes. Lumix cameras keep city, landmark and an internal serial number in those notes.
+  The normal serial number, date, lens and exposure stay.
+- **Keep everything**, or **Remove everything** (use this if the serial number matters to you).
+
+Embedded thumbnails and previews are never copied: they would show what you cropped away.
 
 ## When the planned features arrive
 

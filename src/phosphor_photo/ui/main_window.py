@@ -29,16 +29,24 @@ from PySide6.QtWidgets import (
 )
 
 from .. import APP_NAME, __version__
+from ..core import crop as cropmath
 from ..core import lenses, loader, pipeline
-from ..core.edits import LENS_FIELDS, SQUEEZE_MAX, EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
+from ..core.edits import ANGLE_MAX, CROP_FIELDS, LENS_FIELDS, SQUEEZE_MAX, EditState, apply_look, load_sidecar, save_sidecar, sidecar_path
 from . import icons, theme
 from .dialogs import ExportDialog
 from .panels import EditPanel
-from .tasks import ExportTask, LoadTask, RenderController, ThumbTask, to_qimage
+from .tasks import BatchExportTask, ExportTask, LoadTask, RenderController, ThumbTask, to_qimage
 from .view import ImageView
 
 ASSETS = Path(__file__).resolve().parent.parent / "assets"
 PREVIEW_EDGES = [("Fast · 1600 px", 1600), ("Balanced · 2560 px", 2560), ("Sharp · 3840 px", 3840)]
+
+
+def untinted_icon(pm: QPixmap) -> QIcon:
+    """Qt colours the selected icon blue. A photo's thumbnail has to keep its own colours."""
+    icon = QIcon(pm)
+    icon.addPixmap(pm, QIcon.Mode.Selected)
+    return icon
 
 
 def _natural_key(p: str):
@@ -70,6 +78,9 @@ class MainWindow(QMainWindow):
         self.folder_files: list[str] = []
         self._folder_token = 0
         self.show_original = False
+        self.crop_mode = False
+        self._crop_before: tuple | None = None  # what Esc goes back to
+        self._batch: BatchExportTask | None = None
         self.clip_overlay = False
         try:
             edge = int(self.settings.value("preview_edge", 2560))
@@ -166,6 +177,16 @@ class MainWindow(QMainWindow):
         self.panel.status.connect(lambda m: self.statusBar().showMessage(m, 6000))
         self.panel.applyLens.connect(self.apply_lens_to_selected)
         self.panel.measureLens.connect(self.start_lens_measure)
+        self.panel.cropMode.connect(self.set_crop_mode)
+        self.panel.cropRatio.connect(self._crop_ratio)
+        self.panel.cropTurn.connect(self._crop_turn)
+        self.panel.levelLine.connect(self.start_level_line)
+        self.view.lineDrawn.connect(self._line_drawn)
+        self.view.cropBegin.connect(self._begin_gesture)
+        self.view.cropChanged.connect(self._crop_dragged)
+        self.view.cropEnd.connect(self._end_gesture)
+        self.view.cropAccepted.connect(lambda: self.set_crop_mode(False))
+        self.view.cropCancelled.connect(self._crop_cancel)
         self.view.measured.connect(self._lens_measured)
         self.view.measureCancelled.connect(lambda: self.statusBar().showMessage("Measuring cancelled.", 3000))
 
@@ -184,6 +205,10 @@ class MainWindow(QMainWindow):
         self.lbl_time = QLabel("")
         sb = self.statusBar()
         sb.addWidget(self.lbl_info, 1)
+        credit = QLabel(f"{APP_NAME} {__version__} · By Dennis Godowsky, a.k.a. Cate-Tech")
+        credit.setObjectName("credit")
+        credit.setStyleSheet(f"color: {theme.LABEL}; font-size: 10px; padding-right: 12px;")
+        sb.addPermanentWidget(credit)
         sb.addPermanentWidget(self.lbl_time)
         sb.addPermanentWidget(self.lbl_zoom)
 
@@ -207,6 +232,8 @@ class MainWindow(QMainWindow):
         self.a_open = A("Open…", "ph.folder-open", self.open_dialog, QKeySequence.StandardKey.Open)
         self.a_folder = A("Open folder…", "ph.folders", self.open_folder_dialog, "Ctrl+Shift+O")
         self.a_export = A("Export…", "ph.export", self.export_dialog, "Ctrl+E")
+        self.a_batch = A("Export selected photos…", "ph.images", self.export_selected, "Ctrl+Shift+E")
+        self.a_crop = A("Crop", "ph.crop", lambda: self.set_crop_mode(not self.crop_mode), "C")
         self.a_undo = A("Undo", "ph.arrow-u-up-left", self.undo, QKeySequence.StandardKey.Undo)
         self.a_redo = A("Redo", "ph.arrow-u-up-right", self.redo, QKeySequence("Ctrl+Shift+Z"))
         self.a_reset = A("Reset all edits", "ph.arrow-counter-clockwise", self.reset_all, "Ctrl+Shift+R")
@@ -228,7 +255,7 @@ class MainWindow(QMainWindow):
         tb.setMovable(False)
         tb.setIconSize(QSize(20, 20))
         tb.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
-        for a in (self.a_open, self.a_folder, self.a_export):
+        for a in (self.a_open, self.a_folder, self.a_export, self.a_batch):
             tb.addAction(a)
         tb.addSeparator()
         for a in (self.a_undo, self.a_redo, self.a_reset):
@@ -237,7 +264,7 @@ class MainWindow(QMainWindow):
         for a in (self.a_copy, self.a_paste):
             tb.addAction(a)
         tb.addSeparator()
-        for a in (self.a_left, self.a_right, self.a_fliph, self.a_flipv):
+        for a in (self.a_crop, self.a_left, self.a_right, self.a_fliph, self.a_flipv):
             tb.addAction(a)
         tb.addSeparator()
         for a in (self.a_fit, self.a_100, self.a_before, self.a_clip):
@@ -250,6 +277,7 @@ class MainWindow(QMainWindow):
             m.addAction(a)
         m.addSeparator()
         m.addAction(self.a_export)
+        m.addAction(self.a_batch)
         m.addSeparator()
         quit_ = QAction("Quit", self)
         quit_.setShortcut(QKeySequence.StandardKey.Quit)
@@ -262,7 +290,7 @@ class MainWindow(QMainWindow):
         for a in (self.a_copy, self.a_paste, self.a_save_look, self.a_load_look):
             m.addAction(a)
         m.addSeparator()
-        for a in (self.a_left, self.a_right, self.a_fliph, self.a_flipv):
+        for a in (self.a_crop, self.a_left, self.a_right, self.a_fliph, self.a_flipv):
             m.addAction(a)
         m = mb.addMenu("&View")
         for a in (self.a_fit, self.a_100, self.a_before, self.a_clip):
@@ -287,7 +315,7 @@ class MainWindow(QMainWindow):
 
     def _update_actions(self) -> None:
         has = self.path is not None
-        for a in (self.a_export, self.a_reset, self.a_copy, self.a_left, self.a_right, self.a_fliph,
+        for a in (self.a_export, self.a_batch, self.a_crop, self.a_reset, self.a_copy, self.a_left, self.a_right, self.a_fliph,
                   self.a_flipv, self.a_fit, self.a_100, self.a_before, self.a_clip, self.a_save_look):  # fmt: skip
             a.setEnabled(has)
         self.a_undo.setEnabled(bool(self.undo_stack))
@@ -327,6 +355,9 @@ class MainWindow(QMainWindow):
         if not loader.is_supported(path):
             self.statusBar().showMessage(f"Unsupported file type: {Path(path).suffix}", 6000)
             return
+        self._leave_crop_mode()
+        if self.view.is_measuring():
+            self.view.stop_measure()
         self._flush_save()
         self.settings.setValue("last_dir", os.path.dirname(path))
         self.path = path
@@ -397,7 +428,7 @@ class MainWindow(QMainWindow):
 
     def _mark_item(self, item: QListWidgetItem, path: str) -> None:
         name = os.path.basename(path)
-        item.setText(("● " if sidecar_path(path).exists() else "") + name)
+        item.setText(("• " if sidecar_path(path).exists() else "") + name)
 
     def _on_thumb(self, token: int, path: str, img) -> None:
         if token != self._folder_token:
@@ -406,7 +437,7 @@ class MainWindow(QMainWindow):
             i = self.folder_files.index(path)
         except ValueError:
             return
-        self.filmstrip.item(i).setIcon(QIcon(QPixmap.fromImage(img)))
+        self.filmstrip.item(i).setIcon(untinted_icon(QPixmap.fromImage(img)))
 
     def _filmstrip_changed(self, cur: QListWidgetItem, _prev) -> None:
         if cur is not None:
@@ -461,16 +492,15 @@ class MainWindow(QMainWindow):
 
     def _preview_source(self) -> tuple[np.ndarray, float]:
         src = self._source()
-        st = self.state
+        st = self._render_state()
         # size the preview so the *finished* picture is about preview_edge long, whatever the
-        # desqueeze and S35 crop do to it
+        # desqueeze and crop do to it. In steps, so dragging a slider can reuse the preview
         sh, sw = src.linear.shape[:2]
-        grow = max(pipeline.anamorphic_size(sw, sh, st)) / max(sh, sw)
-        if grow > 1.0:  # in steps, so dragging the squeeze slider can reuse the preview
-            grow = np.ceil(grow * 4) / 4
+        grow = max(pipeline.geometry_size(sw, sh, st)) / max(sh, sw)
+        grow = 2.0 ** (np.ceil(np.log2(grow) * 4 - 1e-6) / 4)
         if self._gesture_base is not None:  # a control is being dragged: speed first, sharp on release
             grow *= 2
-        edge = max(int(round(self.preview_edge / grow)), 1)
+        edge = min(max(int(round(self.preview_edge / grow)), 1), max(sh, sw))
         if self._preview_cache is None or self._preview_cache[0] is not src.linear:
             self._preview_cache = (src.linear, {})
         sizes = self._preview_cache[1]
@@ -485,10 +515,14 @@ class MainWindow(QMainWindow):
         if self.show_original:
             s = EditState()
             s.rotate, s.flip_h, s.flip_v = self.state.rotate, self.state.flip_h, self.state.flip_v
-            for f in LENS_FIELDS:  # "before" keeps the lens correction; it's not part of the grade
+            for f in (*CROP_FIELDS, *LENS_FIELDS):  # "before" keeps the framing; it's not part of the grade
                 setattr(s, f, getattr(self.state, f))
-            return s
-        return self.state
+        else:
+            s = self.state
+        if self.crop_mode:  # show everything; the frame is drawn on top
+            s = s.copy()
+            s.crop = [0.0, 0.0, 1.0, 1.0]
+        return s
 
     def _logical_size(self) -> tuple[int, int]:
         h = self._full_long_edge()
@@ -496,7 +530,7 @@ class MainWindow(QMainWindow):
         sh, sw = src.linear.shape[:2]
         k = h / max(sh, sw)
         w_, h_ = int(round(sw * k)), int(round(sh * k))
-        return pipeline.geometry_size(w_, h_, self.state)
+        return pipeline.geometry_size(w_, h_, self._render_state())
 
     def request_render(self) -> None:
         if self._source() is None:
@@ -537,6 +571,7 @@ class MainWindow(QMainWindow):
             u8[hi] = theme.CLIP_HIGH
             u8[lo] = theme.CLIP_LOW
         self.view.set_image(to_qimage(u8), self._logical_size())
+        self._show_crop_frame()
         self._update_info()
 
     def _on_render_failed(self, tb: str) -> None:
@@ -561,7 +596,7 @@ class MainWindow(QMainWindow):
             extra = f" · baseline {src.baseline_ev:+.2f} EV" + ("" if self.full else " · loading full size…")
         n = len(self.folder_files)
         idx = f"{self.folder_files.index(self.path) + 1}/{n}  " if self.path in self.folder_files else ""
-        ow, oh = pipeline.anamorphic_size(w, h, self.state)
+        ow, oh = pipeline.geometry_size(w, h, self.state)
         size = f"{w}×{h}" if (ow, oh) == (w, h) else f"{w}×{h} → {ow}×{oh}"
         self.lbl_info.setText(f"{idx}{Path(self.path).name}  ·  {size}  ·  {kind}{extra}")
         lens = ""
@@ -653,11 +688,126 @@ class MainWindow(QMainWindow):
     def _geom(self, field: str, delta: int = 0) -> None:
         def apply(s: EditState) -> None:
             if field == "rotate":
-                s.rotate = (s.rotate + delta) % 4
+                # flips are applied after the rotation, so on a mirrored picture it runs the other way
+                s.rotate = (s.rotate + (-delta if s.flip_h != s.flip_v else delta)) % 4
+                s.crop = cropmath.turned(s.crop, clockwise=delta > 0)
             else:
                 setattr(s, field, not getattr(s, field))
+                s.angle = -s.angle or 0.0
+                s.crop = cropmath.mirrored(s.crop, horizontally=field == "flip_h")
 
         self._mutate(apply)
+
+    # ---- crop and straighten
+    def _crop_canvas(self) -> tuple[int, int]:
+        """Size of the straightened, uncropped picture, in full-resolution pixels."""
+        s = self.state.copy()
+        s.crop = [0.0, 0.0, 1.0, 1.0]
+        long_edge = self._full_long_edge()
+        sh, sw = self._source().linear.shape[:2]
+        k = long_edge / max(sh, sw)
+        return pipeline.geometry_size(int(round(sw * k)), int(round(sh * k)), s)
+
+    def _crop_frame(self) -> tuple[float, float, float, float]:
+        W, H = self._crop_canvas()
+        x, y, w, h = self.state.crop
+        return x * W, y * H, w * W, h * H
+
+    def _crop_aspect(self) -> float | None:
+        W, H = self._crop_canvas()
+        _x, _y, w, h = self._crop_frame()
+        portrait = h > w if abs(h - w) > 1 else None
+        return cropmath.locked_aspect(self.state.crop_ratio, W, H, portrait)
+
+    def _show_crop_frame(self) -> None:
+        if self.crop_mode:
+            self.view.set_crop(self._crop_frame(), self._crop_aspect())
+
+    def set_crop_mode(self, on: bool) -> None:
+        on = bool(on and self._source() is not None)
+        self.panel.show_crop_mode(on)
+        if on == self.crop_mode:
+            return
+        if self.view.is_measuring():
+            self.view.stop_measure()
+        if on:
+            self._crop_before = (self.state.angle, list(self.state.crop), self.state.crop_ratio)
+        self.crop_mode = on
+        if not on:
+            self.view.end_crop()
+        self.render_preview.cancel()  # the picture on show changes size; don't mix the two
+        self.render_full.cancel()
+        self.view.fit()
+        self.request_render()
+        self.view.setFocus()
+        if on:
+            self.statusBar().showMessage("Drag the frame or its edges. Enter or Done keeps it, Esc puts it back.", 15000)
+        else:
+            self.statusBar().clearMessage()
+
+    def _leave_crop_mode(self) -> None:
+        """Without rendering, for when another photo is about to be shown."""
+        if self.crop_mode:
+            self.crop_mode = False
+            self.view.end_crop()
+            self.panel.show_crop_mode(False)
+
+    def _crop_cancel(self) -> None:
+        angle, crop, ratio = self._crop_before or (0.0, [0.0, 0.0, 1.0, 1.0], "free")
+
+        def back(s: EditState) -> None:
+            s.angle, s.crop, s.crop_ratio = angle, list(crop), ratio
+
+        self._mutate(back)
+        self.set_crop_mode(False)
+
+    def _set_frame(self, frame: tuple, s: EditState) -> None:
+        W, H = self._crop_canvas()
+        x, y = min(max(frame[0] / W, 0.0), 0.999), min(max(frame[1] / H, 0.0), 0.999)
+        s.crop = [x, y, min(max(frame[2] / W, 0.001), 1 - x), min(max(frame[3] / H, 0.001), 1 - y)]
+
+    def _crop_dragged(self, frame: tuple) -> None:
+        # nothing to render: the whole picture is already on show and the view draws the frame
+        self._set_frame(frame, self.state)
+        self._save_timer.start()
+        self._update_info()
+
+    def _crop_ratio(self, key: str) -> None:
+        if self._source() is None:
+            return
+        self.set_crop_mode(True)
+        W, H = self._crop_canvas()
+        x, y, w, h = self._crop_frame()
+
+        def apply(s: EditState) -> None:
+            s.crop_ratio = key
+            a = cropmath.locked_aspect(key, W, H, h > w if abs(h - w) > 1 else None)
+            if a is not None:
+                self._set_frame(cropmath.fit_aspect(a, W, H, (x + w / 2, y + h / 2)), s)
+
+        self._mutate(apply)
+
+    def _crop_turn(self) -> None:
+        if self._source() is None:
+            return
+        self.set_crop_mode(True)
+        W, H = self._crop_canvas()
+        x, y, w, h = self._crop_frame()
+        self._mutate(lambda s: self._set_frame(cropmath.fit_aspect(h / w, W, H, (x + w / 2, y + h / 2)), s))
+
+    def start_level_line(self) -> None:
+        if self._source() is None:
+            return
+        self.view.start_measure(line=True)
+        self.statusBar().showMessage("Draw along something that should be level or upright. Esc cancels.", 30000)
+
+    def _line_drawn(self, a, b) -> None:
+        angle = round(self.state.angle + cropmath.level_angle(b.x() - a.x(), b.y() - a.y()), 2)
+        if abs(angle) > ANGLE_MAX:
+            self.statusBar().showMessage(f"That needs {angle:.1f}°, more than the {ANGLE_MAX:.0f}° limit. Try rotating first.", 8000)
+            return
+        self._mutate(lambda s: setattr(s, "angle", angle))
+        self.statusBar().showMessage(f"Straightened to {angle:+.2f}°.", 5000)
 
     # ---- looks
     def copy_look(self) -> None:
@@ -687,6 +837,7 @@ class MainWindow(QMainWindow):
         if self._source() is None:
             self.statusBar().showMessage("Open a photo first.", 4000)
             return
+        self.set_crop_mode(False)
         self.view.start_measure()
         self.statusBar().showMessage(
             "Drag from corner to corner so the ring fits something round that faces the camera. Esc cancels.", 30000
@@ -809,6 +960,47 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Exporting…")
         QThreadPool.globalInstance().start(task)
 
+    def export_selected(self) -> None:
+        if self.path is None:
+            return
+        if self._batch is not None:
+            if QMessageBox.question(self, APP_NAME, "An export is running. Stop it after the current photo?") == QMessageBox.StandardButton.Yes:
+                if self._batch is not None:
+                    self._batch.stop()
+            return
+        photos = [it.data(Qt.ItemDataRole.UserRole) for it in self.filmstrip.selectedItems()]
+        photos = [p for p in self.folder_files if p in set(photos)]  # folder order
+        if len(photos) < 2:
+            self.statusBar().showMessage("Select two or more photos in the filmstrip first (Ctrl- or Shift-click).", 6000)
+            return
+        dlg = ExportDialog(self, os.path.join(os.path.dirname(self.path), "exports"), count=len(photos))
+        if dlg.exec() != ExportDialog.DialogCode.Accepted or not dlg.destination():
+            return
+        self.run_batch(photos, dlg.destination(), dlg.options())
+
+    def run_batch(self, photos: list[str], folder: str, opts) -> None:
+        self._save_timer.stop()
+        self._save_sidecar_now()  # the batch reads the edits from disk
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError as e:
+            QMessageBox.warning(self, APP_NAME, f"Can't use that folder: {e}")
+            return
+        task = self._batch = BatchExportTask(photos, folder, opts)
+        task.signals.progress.connect(
+            lambda i, n, name: self.statusBar().showMessage(f"Exporting {i + 1} of {n}: {name}   (Ctrl+Shift+E to stop)")
+        )
+        task.signals.finished.connect(lambda n, bad, stopped: self._batch_done(n, bad, stopped, folder))
+        self._track(task)
+        QThreadPool.globalInstance().start(task)
+
+    def _batch_done(self, n: int, problems: list, stopped: bool, folder: str) -> None:
+        self._batch = None
+        self.statusBar().showMessage(f"{'Stopped. ' if stopped else ''}Exported {n} photo{'s' if n != 1 else ''} to {folder}", 15000)
+        if problems:
+            more = f"\n…and {len(problems) - 12} more" if len(problems) > 12 else ""
+            QMessageBox.warning(self, APP_NAME, "Some photos couldn't be exported:\n\n" + "\n".join(problems[:12]) + more)
+
     # ================================================================== misc
     def about(self) -> None:
         QMessageBox.about(
@@ -839,6 +1031,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self._flush_save()
+        if self._batch is not None:
+            self._batch.stop()
         self.settings.setValue("geometry", self.saveGeometry())
         self.render_preview.shutdown()
         self.render_full.shutdown()

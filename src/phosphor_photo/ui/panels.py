@@ -24,7 +24,8 @@ from PySide6.QtWidgets import (
 
 from ..core import colorspaces, lenses
 from ..core import lut as lutlib
-from ..core.edits import HSL_BANDS, LENS_FIELDS, SQUEEZE_MAX, EditState
+from ..core.crop import RATIOS
+from ..core.edits import ANGLE_MAX, CROP_FIELDS, HSL_BANDS, LENS_FIELDS, SQUEEZE_MAX, EditState
 from ..core.pipeline import SQUEEZE_PRESETS
 from . import icons, theme
 from .dialogs import LutBrowser
@@ -39,6 +40,10 @@ class EditPanel(QScrollArea):
     autoExposure = Signal()
     status = Signal(str)
     measureLens = Signal()  # draw a ring on the picture to find the squeeze
+    cropMode = Signal(bool)  # open or close the crop frame
+    cropRatio = Signal(str)  # a key of core.crop.RATIOS
+    cropTurn = Signal()  # swap the frame between landscape and portrait
+    levelLine = Signal()  # draw a line that should be level
     applyLens = Signal()  # copy this photo's anamorphic setting to the other selected photos
 
     def __init__(self, parent=None):
@@ -61,6 +66,7 @@ class EditPanel(QScrollArea):
         self._lay.addWidget(self.histogram)
         self._lay.addSpacing(6)
 
+        self._build_crop()
         self._build_input()
         self._build_anamorphic()
         self._build_light()
@@ -112,6 +118,45 @@ class EditPanel(QScrollArea):
         b.setToolTip("Set Exposure so the picture's median sits near a mid-tone. A starting point only.")
         b.clicked.connect(self.autoExposure)
         s.add(b)
+
+    def _build_crop(self) -> None:
+        s = self._section("Crop and straighten", list(CROP_FIELDS))
+        row = QHBoxLayout()
+        self.crop_btn = QPushButton("Crop")
+        self.crop_btn.setIcon(icons.icon("ph.crop", theme.LABEL))
+        self.crop_btn.setCheckable(True)
+        self.crop_btn.setToolTip("Show the crop frame (C). Enter keeps it, Esc puts it back.")
+        self.crop_btn.toggled.connect(self._crop_toggled)
+        self.ratio_combo = QComboBox()
+        for key, label, _v in RATIOS:
+            self.ratio_combo.addItem(label, key)
+        self.ratio_combo.setToolTip("The shape the frame keeps")
+        self.ratio_combo.activated.connect(lambda _i: self.cropRatio.emit(self.ratio_combo.currentData()))
+        turn = QPushButton()
+        turn.setIcon(icons.icon("ph.device-rotate", theme.LABEL))
+        turn.setToolTip("Swap the frame between landscape and portrait")
+        turn.setFixedWidth(34)
+        turn.clicked.connect(self.cropTurn)
+        row.addWidget(self.crop_btn)
+        row.addWidget(self.ratio_combo, 1)
+        row.addWidget(turn)
+        s.add(row)
+        self._row(s, "angle", "Straighten", -ANGLE_MAX, ANGLE_MAX, 0, 0.05, 2, "°")
+        b = QPushButton("Level from a line…")
+        b.setIcon(icons.icon("ph.line-segment", theme.LABEL))
+        b.setToolTip("Draw along a horizon, a table edge or a wall, and the picture is turned to match. Esc cancels.")
+        b.clicked.connect(self.levelLine)
+        s.add(b)
+
+    def _crop_toggled(self, on: bool) -> None:
+        self.crop_btn.setText("Done" if on else "Crop")
+        if not self._syncing:
+            self.cropMode.emit(on)
+
+    def show_crop_mode(self, on: bool) -> None:
+        was, self._syncing = self._syncing, True
+        self.crop_btn.setChecked(on)
+        self._syncing = was
 
     def _build_input(self) -> None:
         s = self._section("Input", ["input_space"], expanded=False)
@@ -513,6 +558,7 @@ class EditPanel(QScrollArea):
                 w.set_value(getattr(st, f))
             self.curve.set_points(st.curve)
             self.input_combo.setCurrentIndex(max(self.input_combo.findData(st.input_space), 0))
+            self.ratio_combo.setCurrentIndex(max(self.ratio_combo.findData(st.crop_ratio), 0))
             self.squeeze_spin.setValue(st.squeeze)
             self._lens_name = st.lens
             self._sync_lens()

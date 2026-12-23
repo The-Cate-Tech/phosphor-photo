@@ -115,3 +115,17 @@ def test_real_raw_file():
     full = loader.load_image(p)
     assert full.linear.shape[0] >= half.linear.shape[0] * 2 - 2
     assert 0.001 < full.linear.mean() < 0.9
+
+
+@pytest.mark.parametrize("bits", [8, 16])
+@pytest.mark.parametrize("channels", [3, 4])
+def test_tiff_colours_come_out_in_the_right_order(tmp_path, bits, channels):
+    import cv2
+
+    rgb = np.array([1.0, 0.5, 0.0, 1.0][:channels])
+    dtype = np.uint8 if bits == 8 else np.uint16
+    px = np.tile((rgb * np.iinfo(dtype).max).astype(dtype), (8, 8, 1))
+    order = [2, 1, 0, 3][:channels]
+    cv2.imwrite(str(tmp_path / "c.tif"), px[..., order])
+    r, g, b = loader.load_image(tmp_path / "c.tif").linear[0, 0]
+    assert r == pytest.approx(1, abs=1e-3) and 0.1 < g < 0.4 and b == pytest.approx(0, abs=1e-3)

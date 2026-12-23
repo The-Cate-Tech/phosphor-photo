@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.2.0 (2026-12-23)
+
+- **An RPM**, for the Phosphor repository, so Rocky and RHEL 10 install and update it from GNOME
+  Software or with `dnf`. It needs nothing from EPEL.
+- **Crop** (`C`): drag the frame, or lock it to 2.39:1, 1.85:1, 16:9, 3:2 and others, landscape or
+  portrait. Saved with the photo and never destructive.
+- **Straighten**: a fine slider to 20° either way, or **Level from a line**: draw along a horizon or
+  a wall. No blank corners.
+- **Export many photos at once** (`Ctrl+Shift+E`), each with its own edits. Existing files are never
+  replaced, and one bad file doesn't stop the rest.
+- **You choose what camera data an export carries.** Location is left out by default, including the
+  place names and serial number Lumix cameras keep in their private notes. Embedded thumbnails are
+  never copied, because they would show what you cropped away.
+- **Fix: TIFF photos opened with red and blue swapped.** Present in 0.1.1 and 0.1.2. TIFFs that
+  Phosphor Photo exported were right; opening one again wasn't.
+- **Fix: "Rotate right" on a mirrored photo turned it left.**
+- Fix: the selected thumbnail in the filmstrip was tinted blue.
+- The AppImage and the RPM now carry the same parts, with an OpenCV we compile ourselves. The
+  ready-made one brought FFmpeg, an expired OpenSSL and Intel's closed-source IPP along.
+- The version and credit are in the status bar. The menu entry has a new internal name.
+
 ## 0.1.2 (2026-12-22)
 
 - **Fix: the picture could stop updating.** Quick edits could lose a finished render, and the

@@ -77,7 +77,7 @@ quotes are our working names; we don't use Adobe's feature names (see LICENSING.
 | E1 | "Live objects" that keep their original data | Scale down, change your mind, scale up, lose nothing | Falls out of the edit graph: an object is a node with its own source | 0.7 |
 | E2 | Linked objects, one source used in many documents, with local overrides | Change the logo once | Relative path plus content hash. A missing link shows the last render and says so | Later |
 | E3 | Filters you can mask, reorder and adjust afterwards | Same reason as every rule above | Filters are nodes. Reordering applies to layers; the RAW develop order stays fixed so sliders always mean the same thing | 0.7 |
-| E4 | Non-destructive crop, perspective and warp | You always crop too tight | Crop and straighten in **0.2**, perspective in 0.3, free warp later | 0.2 / 0.3 / Later |
+| E4 | Non-destructive crop, perspective and warp | You always crop too tight | Crop and straighten: **in 0.2.0**. Perspective in 0.3, free warp later | 0.2 / 0.3 / Later |
 | E5 | "Layer states": saved visibility, position and style | Show a client three versions from one file | A named set of overrides on the document | 0.9 |
 
 ## F. Adjustment layers, styles and blending
@@ -122,7 +122,7 @@ quotes are our working names; we don't use Adobe's feature names (see LICENSING.
 |---|---|---|---|---|
 | J1 | "Recipes": recorded steps, replayed exactly | Same ten steps on 400 wedding photos | Records operations, not mouse clicks, so it survives interface changes. Same word and idea as Phosphor Convert | 0.9 |
 | J2 | Conditional recipes and folder batches | "If portrait, use this crop" | Command line first (`phosphor-photo --recipe`), then a drop target | 0.9 |
-| J3 | Batches that mix develop and layer work and write to the catalogue | The point of having one app | Plain batch export comes much earlier, in **0.3** | 0.9 |
+| J3 | Batches that mix develop and layer work and write to the catalogue | The point of having one app | Plain batch export is **in 0.2.0** | 0.9 |
 
 ## K. Text and vectors
 

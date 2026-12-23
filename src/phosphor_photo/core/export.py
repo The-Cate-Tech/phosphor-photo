@@ -31,22 +31,41 @@ class ExportOptions:
     quality: int = 95
     long_edge: int = 0  # 0 = full size
     subsampling_444: bool = True
+    metadata: str = "no_gps"  # a key of METADATA
 
 
 def _srgb_icc() -> bytes:
     return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
-def copy_metadata(src: str, dest: str) -> bool:
+METADATA = {
+    "no_gps": "Keep, without location",
+    "all": "Keep everything",
+    "none": "Remove everything",
+}
+
+
+def copy_metadata(src: str, dest: str, mode: str = "no_gps") -> bool:
     """Copy EXIF/XMP from the source into the export with exiftool, if it's installed.
-    Orientation is reset to normal, because the pixels are already rotated. Returns True
-    if tags were copied."""
+
+    Orientation is reset, because the pixels are already turned. Embedded thumbnails and
+    previews are never copied: they'd still show whatever was cropped away. "no_gps" also drops place
+    names and the camera maker's private notes. Returns True if
+    tags were copied."""
     tool = shutil.which("exiftool")
-    if not tool:
+    if mode == "none" or not tool:
         return False
+    skip = ["--ThumbnailImage", "--PreviewImage", "--JpgFromRaw", "--OtherImage", "--IFD1:all", "--PhotoshopThumbnail"]
+    # Panasonic keeps the lens name only in its private notes; a later -all:all wins if there's a proper one
+    first = ["-ExifIFD:LensModel<LensID"]
+    if mode != "all":
+        skip += ["--GPS:all", "--GPS*", "--XMP-exif:GPS*", "--Geotag", "--Geolocation*"]
+        # cameras can also write place names, in their private notes (with an internal serial number)
+        skip += ["--MakerNotes"]
+        skip += [f"--{t}*" for t in ("City", "Country", "State", "Province", "Location", "Sub-location", "Landmark")]
     try:
         subprocess.run(
-            [tool, "-q", "-overwrite_original", "-TagsFromFile", src, "-all:all", "-Orientation#=1", dest],
+            [tool, "-q", "-overwrite_original", "-TagsFromFile", src, *first, "-all:all", *skip, "-Orientation#=1", dest],
             check=True,
             capture_output=True,
             timeout=60,
@@ -54,6 +73,16 @@ def copy_metadata(src: str, dest: str) -> bool:
         return True
     except (subprocess.SubprocessError, OSError):
         return False
+
+
+def free_name(folder: str | os.PathLike, stem: str, suffix: str, taken: set[str] = frozenset()) -> Path:
+    """A file name in `folder` that isn't used yet: stem.jpg, stem-2.jpg, stem-3.jpg..."""
+    n = 1
+    while True:
+        p = Path(folder) / f"{stem}{'' if n == 1 else f'-{n}'}{suffix}"
+        if not p.exists() and str(p) not in taken:
+            return p
+        n += 1
 
 
 def export_image(
@@ -72,7 +101,7 @@ def export_image(
         dest = dest.with_suffix(suffix)
     img, scale = linear_full, 1.0
     if opts.long_edge:
-        # long_edge is the size of the *finished* picture; desqueeze and the S35 crop change it
+        # long_edge is the size of the *finished* picture; desqueeze, straighten and crop change it
         h, w = linear_full.shape[:2]
         out_long = max(geometry_size(w, h, state))
         r = opts.long_edge / out_long
@@ -103,5 +132,5 @@ def export_image(
         if tmp.exists():
             tmp.unlink()
     if source_path:
-        copy_metadata(source_path, str(dest))
+        copy_metadata(source_path, str(dest), opts.metadata)
     return dest

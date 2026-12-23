@@ -2,6 +2,7 @@
 # Copyright (C) 2026 Dennis Godowsky
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 from PySide6.QtCore import QObject, QRunnable, QSettings, Qt, QThreadPool, Signal
@@ -24,16 +25,19 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import lut as lutlib
-from ..core.export import FORMATS, ExportOptions
+from ..core.export import FORMATS, METADATA, ExportOptions
 from . import icons, theme
 
 SIZES = [("Original size", 0), ("4096 px long edge", 4096), ("3000 px", 3000), ("2048 px", 2048), ("1600 px", 1600), ("1080 px", 1080)]
 
 
 class ExportDialog(QDialog):
-    def __init__(self, parent, default_path: str):
+    """Export one photo to a file, or (count > 1) many photos into a folder."""
+
+    def __init__(self, parent, default_path: str, count: int = 1):
         super().__init__(parent)
-        self.setWindowTitle("Export")
+        self._batch = count > 1
+        self.setWindowTitle(f"Export {count} photos" if self._batch else "Export")
         self.setMinimumWidth(460)
         self.fmt = QComboBox()
         self.fmt.addItems(list(FORMATS))
@@ -65,8 +69,20 @@ class ExportDialog(QDialog):
         form.addRow("Quality", qrow)
         form.addRow("", self.s444)
         form.addRow("Size", self.size)
-        form.addRow("Save as", prow)
-        note = QLabel("Exports are sRGB. Metadata is copied if exiftool is installed.")
+        self.meta = QComboBox()
+        for key, label in METADATA.items():
+            self.meta.addItem(label, key)
+        form.addRow("Camera data", self.meta)
+        form.addRow("Into folder" if self._batch else "Save as", prow)
+        text = "Exports are sRGB. "
+        if self._batch:
+            text += "Each photo uses its own edits. Existing files are never replaced. "
+        if shutil.which("exiftool") is None:
+            text += "Camera data can't be copied, because exiftool isn't installed. On Rocky and RHEL: turn on EPEL, then sudo dnf install perl-Image-ExifTool"
+            self.meta.setCurrentIndex(self.meta.findData("none"))
+            self.meta.setEnabled(False)
+        note = QLabel(text)
+        note.setWordWrap(True)
         note.setObjectName("dim")
         form.addRow("", note)
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Cancel)
@@ -82,13 +98,18 @@ class ExportDialog(QDialog):
         jpeg = name == "JPEG"
         self.quality.setEnabled(jpeg)
         self.s444.setEnabled(jpeg)
+        if self._batch:
+            return
         suffix = FORMATS[name][0]
         p = Path(self.path.text())
         if p.suffix.lower() not in (suffix, ".jpeg" if jpeg else suffix):
             self.path.setText(str(p.with_suffix(suffix)))
 
     def _browse(self) -> None:
-        path, _ = QFileDialog.getSaveFileName(self, "Export to", self.path.text())
+        if self._batch:
+            path = QFileDialog.getExistingDirectory(self, "Export into", self.path.text())
+        else:
+            path, _ = QFileDialog.getSaveFileName(self, "Export to", self.path.text())
         if path:
             self.path.setText(path)
 
@@ -98,6 +119,7 @@ class ExportDialog(QDialog):
             quality=self.quality.value(),
             long_edge=SIZES[self.size.currentIndex()][1],
             subsampling_444=self.s444.isChecked(),
+            metadata=self.meta.currentData(),
         )
 
     def destination(self) -> str:
@@ -262,7 +284,7 @@ class LutBrowser(QDialog):
                 rel = p
             if needle and needle not in rel.lower():
                 continue
-            it = QListWidgetItem(rel + ("   ✓ in library" if Path(p).name in have else ""))
+            it = QListWidgetItem(rel + ("   (in library)" if Path(p).name in have else ""))
             it.setData(Qt.ItemDataRole.UserRole, p)
             it.setToolTip(p)
             self.list.addItem(it)

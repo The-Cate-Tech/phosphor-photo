@@ -86,12 +86,12 @@ def _decode_standard(path: str) -> np.ndarray:
     suffix = Path(path).suffix.lower()
     try:
         if suffix in (".tif", ".tiff"):
-            arr = cv2.imread(path, cv2.IMREAD_UNCHANGED | cv2.IMREAD_COLOR_RGB)
+            arr = cv2.imread(path, cv2.IMREAD_UNCHANGED)
             if arr is None:
                 raise LoadError(f"couldn't read {Path(path).name}")
             if arr.ndim == 2:
                 arr = np.stack([arr] * 3, axis=-1)
-            arr = arr[..., :3]
+            arr = arr[..., 2::-1]  # OpenCV gives blue first, and an alpha channel last
             if arr.dtype == np.uint16:
                 return srgb_decode(arr.astype(np.float32) / 65535.0)
             if arr.dtype == np.uint8:

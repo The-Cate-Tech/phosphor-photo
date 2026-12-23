@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 import traceback
 from concurrent.futures import ThreadPoolExecutor
@@ -14,8 +15,8 @@ from PySide6.QtCore import QObject, QRunnable, QThreadPool, Signal
 from PySide6.QtGui import QImage
 
 from ..core import loader, pipeline
-from ..core.edits import EditState
-from ..core.export import ExportOptions, export_image
+from ..core.edits import EditState, load_sidecar
+from ..core.export import FORMATS, ExportOptions, export_image, free_name
 
 
 def to_qimage(rgb8: np.ndarray) -> QImage:
@@ -193,5 +194,44 @@ class ExportTask(_Tracked):
             self.signals.done.emit(str(out))
         except Exception as e:
             self.signals.failed.emit(str(e))
+        finally:
+            self._finish()
+
+
+class _BatchSignals(QObject):
+    progress = Signal(int, int, str)  # number done, how many in all, name of the one being worked on
+    finished = Signal(int, list, bool)  # number exported, problems ["name: why"], stopped early
+
+
+class BatchExportTask(_Tracked):
+    """Export many photos one after another, each with its own saved edits."""
+
+    def __init__(self, photos: list[str], folder: str, opts: ExportOptions):
+        super().__init__()
+        self.signals = _BatchSignals()
+        self._photos, self._folder, self._opts = list(photos), folder, opts
+        self._stop = False
+
+    def stop(self) -> None:
+        self._stop = True  # noticed between photos
+
+    def run(self) -> None:
+        done, problems = 0, []
+        try:
+            for i, photo in enumerate(self._photos):
+                if self._stop:
+                    break
+                name = os.path.basename(photo)
+                self.signals.progress.emit(i, len(self._photos), name)
+                try:
+                    # the automatic RAW brightness comes from the quick decode, as it does on screen
+                    first = loader.load_image(photo, half=True)
+                    img = first if not first.half_size else loader.load_image(photo, half=False, baseline_ev=first.baseline_ev)
+                    dest = free_name(self._folder, os.path.splitext(name)[0] + "-edit", FORMATS[self._opts.fmt][0])
+                    export_image(img.linear, load_sidecar(photo), dest, self._opts, source_path=photo)
+                    done += 1
+                except Exception as e:  # one bad file mustn't stop the rest
+                    problems.append(f"{name}: {e}")
+            self.signals.finished.emit(done, problems, self._stop)
         finally:
             self._finish()

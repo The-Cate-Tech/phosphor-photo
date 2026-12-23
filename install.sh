@@ -10,6 +10,8 @@
 
 set -euo pipefail
 
+ID=io.github.the_cate_tech.PhosphorPhoto
+
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX="${XDG_DATA_HOME:-$HOME/.local/share}/phosphor-photo"
 VENV="$PREFIX/venv"
@@ -22,10 +24,15 @@ warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
 die() { printf '\033[31m%s\033[0m\n' "$*" >&2; exit 1; }
 
 if [[ "${1:-}" == "--uninstall" ]]; then
-    rm -rf "$VENV" "$BIN/phosphor-photo" "$APPS/phosphor-photo.desktop" "$ICONS/phosphor-photo.svg"
+    rm -rf "$VENV" "$BIN/phosphor-photo" "$APPS/phosphor-photo.desktop" "$ICONS/phosphor-photo.svg" \
+        "$APPS/$ID.desktop" "$ICONS/$ID.svg"
     command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
     say "Removed. Your LUT library ($PREFIX/luts) and your .phph edit files were left alone."
     exit 0
+fi
+
+if rpm -q phosphor-photo >/dev/null 2>&1; then
+    die "The Phosphor Photo RPM is installed and updates by itself. A copy in your home folder would hide it, so nothing was done."
 fi
 
 # ---- Python
@@ -73,8 +80,9 @@ cat >"$BIN/phosphor-photo" <<EOF
 exec "$VENV/bin/phosphor-photo" "\$@"
 EOF
 chmod +x "$BIN/phosphor-photo"
-install -m 644 "$HERE/data/phosphor-photo.svg" "$ICONS/phosphor-photo.svg"
-sed "s|^Exec=.*|Exec=$BIN/phosphor-photo %F|" "$HERE/data/phosphor-photo.desktop" >"$APPS/phosphor-photo.desktop"
+install -m 644 "$HERE/data/phosphor-photo.svg" "$ICONS/$ID.svg"
+rm -f "$APPS/phosphor-photo.desktop" "$ICONS/phosphor-photo.svg"  # names used before 0.2
+sed "s|^Exec=.*|Exec=$BIN/phosphor-photo %F|" "$HERE/data/$ID.desktop" >"$APPS/$ID.desktop"
 command -v update-desktop-database >/dev/null && update-desktop-database "$APPS" 2>/dev/null || true
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" 2>/dev/null || true
 

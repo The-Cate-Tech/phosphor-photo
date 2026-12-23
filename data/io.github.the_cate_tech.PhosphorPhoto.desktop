@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Phosphor Photo
+GenericName=Photo editor
+Comment=Develop and grade RAW photos
+Exec=phosphor-photo %F
+Icon=io.github.the_cate_tech.PhosphorPhoto
+Terminal=false
+Categories=Graphics;Photography;
+MimeType=image/jpeg;image/png;image/tiff;image/x-adobe-dng;image/x-panasonic-rw2;image/x-panasonic-raw;
+StartupWMClass=io.github.the_cate_tech.PhosphorPhoto
+Keywords=phosphor;photo;raw;rw2;dng;lut;grade;edit;lumix;anamorphic;vlog;

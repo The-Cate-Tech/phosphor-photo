@@ -32,6 +32,6 @@ already combines photo management, RAW editing and layers. The narrower claim we
 
 - **AI masking and denoising are not a difference.** Others ship them today. For us they're catching up.
 - **A long feature list isn't one either.** Finished beats listed.
-- We're younger and smaller than every project above, and 0.1.1 has no crop tool.
+- We're younger and smaller than every project above, and have no masks, layers or catalogue yet.
 
 If you need to deliver work today, use darktable, digiKam and GIMP together. They're excellent.

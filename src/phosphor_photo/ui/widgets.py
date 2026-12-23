@@ -199,7 +199,7 @@ class Section(QWidget):
         self._header.setObjectName("sectionHeader")
         self._toggle = QToolButton()
         self._toggle.setStyleSheet("border:none; background:transparent;")
-        self._label = QLabel(f"◉  {title.upper()}")
+        self._label = QLabel(title.upper())
         self._label.setObjectName("sectionTitle")
         self._label.setMinimumWidth(40)  # a long title elides instead of widening the panel
         self._label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)

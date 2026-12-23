@@ -370,3 +370,140 @@ def test_drag_uses_a_small_preview_and_release_brings_the_sharp_one(app, win):
     assert pump(app, lambda: max(win._last_preview.shape[:2]) == 32)
     win._end_gesture()
     assert pump(app, lambda: max(win._last_preview.shape[:2]) == 64)
+
+
+def drag(view, a, b, steps=5):
+    """Drag with the left button between two scene points."""
+    from PySide6.QtCore import QPointF, Qt
+    from PySide6.QtTest import QTest
+
+    vp = view.viewport()
+    pa, pb = view.mapFromScene(QPointF(*a)), view.mapFromScene(QPointF(*b))
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pa)
+    for i in range(1, steps + 1):
+        QTest.mouseMove(vp, pa + (pb - pa) * i / steps)
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, pb)
+
+
+def settled(app, w):
+    return pump(app, lambda: not w.render_preview._busy and not w.render_full._busy) and pump(app, timeout=0.1)
+
+
+def test_cropping_with_the_mouse(app, win):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    open_ready(app, win)
+    W, H = win.view._logical
+    win.a_crop.trigger()
+    settled(app, win)
+    assert win.crop_mode and win.panel.crop_btn.isChecked() and win.view.is_cropping()
+    settled(app, win)
+    drag(win.view, (W, H), (W * 0.6, H * 0.5))
+    x, y, w, h = win.state.crop
+    assert (x, y) == (0, 0) and w == pytest.approx(0.6, abs=0.03) and h == pytest.approx(0.5, abs=0.03)
+    assert win.view._logical == (W, H)  # still showing the whole picture
+    drag(win.view, (W * 0.3, H * 0.25), (W * 0.4, H * 0.35))
+    assert win.state.crop[0] == pytest.approx(0.1, abs=0.03)
+    QTest.keyClick(win.view, Qt.Key.Key_Return)
+    assert not win.crop_mode and not win.panel.crop_btn.isChecked()
+    settled(app, win)
+    assert win.view._logical[0] == pytest.approx(W * w, abs=2)
+    win.undo()  # the move
+    win.undo()  # the resize
+    assert win.state.crop == [0, 0, 1, 1]
+    settled(app, win)
+    assert win.view._logical == (W, H)
+
+
+def test_escape_puts_the_crop_back_and_ratio_locks_the_shape(app, win):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    open_ready(app, win)
+    W, H = win.view._logical
+    i = win.panel.ratio_combo.findData("2.39")
+    win.panel.ratio_combo.setCurrentIndex(i)
+    win.panel.ratio_combo.activated.emit(i)
+    assert win.crop_mode and win.state.crop_ratio == "2.39"
+    x, y, w, h = win._crop_frame()
+    assert w / h == pytest.approx(2.39, rel=0.01)
+    win.panel.cropTurn.emit()
+    x, y, w, h = win._crop_frame()
+    assert h / w == pytest.approx(2.39, rel=0.01)
+    settled(app, win)
+    drag(win.view, (x + w, y + h), (x + w * 0.7, y + h * 0.7))
+    x, y, w, h = win._crop_frame()
+    assert h / w == pytest.approx(2.39, rel=0.01)
+    QTest.keyClick(win.view, Qt.Key.Key_Escape)
+    assert not win.crop_mode and win.state.crop == [0, 0, 1, 1] and win.state.crop_ratio == "free"
+
+
+def test_drawing_a_line_straightens(app, win):
+    open_ready(app, win)
+    W, H = win.view._logical
+    win.start_level_line()
+    drag(win.view, (W * 0.1, H * 0.5), (W * 0.9, H * 0.5 + W * 0.8 * 0.1))
+    assert win.state.angle == pytest.approx(-5.71, abs=0.4)
+    assert not win.view.is_measuring()
+    settled(app, win)
+    assert win.view._logical[0] < W
+
+
+def test_rotate_right_is_right_even_when_mirrored(app, win):
+    from phosphor_photo.core import pipeline
+
+    open_ready(app, win)
+    win.a_fliph.trigger()
+    before = pipeline.apply_geometry(win.half.linear, win.state)
+    win.a_right.trigger()
+    after = pipeline.apply_geometry(win.half.linear, win.state)
+    import numpy as np
+
+    assert np.allclose(after, np.rot90(before, -1), atol=1e-4)
+
+
+def test_changing_photo_while_cropping(app, win):
+    open_ready(app, win)
+    win.set_crop_mode(True)
+    open_ready(app, win, "b.dng")
+    assert not win.crop_mode and not win.view.is_cropping() and not win.panel.crop_btn.isChecked()
+
+
+def test_batch_export_uses_each_photos_edits_and_reports_bad_files(app, win, tmp_path, monkeypatch):
+    import numpy as np
+    from PIL import Image
+
+    from phosphor_photo.core.edits import EditState, save_sidecar
+    from phosphor_photo.core.export import ExportOptions
+    from phosphor_photo.ui import main_window
+
+    st = EditState()
+    st.crop = [0, 0, 0.5, 0.5]
+    save_sidecar(str(win._folder / "b.dng"), st)
+    (win._folder / "c.dng").write_bytes(b"not a photo")
+    warned = []
+    monkeypatch.setattr(main_window.QMessageBox, "warning", lambda *a: warned.append(a[2]))
+    open_ready(app, win)
+    win._mutate(lambda s: setattr(s, "exposure", 1.0))
+    out = tmp_path / "out"
+    photos = [str(win._folder / n) for n in ("a.dng", "b.dng", "c.dng")]
+    win.run_batch(photos, str(out), ExportOptions(quality=95))
+    assert pump(app, lambda: win._batch is None, 60)
+    assert sorted(p.name for p in out.iterdir()) == ["a-edit.jpg", "b-edit.jpg"]
+    a, b = (np.asarray(Image.open(out / f"{n}-edit.jpg")).astype(float) for n in "ab")
+    assert abs(a.shape[1] - 2 * b.shape[1]) <= 2
+    assert a[: b.shape[0], : b.shape[1]].mean() > b.mean() + 5
+    assert len(warned) == 1 and "c.dng" in warned[0]
+    win.run_batch(photos[:1], str(out), ExportOptions())
+    assert pump(app, lambda: win._batch is None, 60)
+    assert (out / "a-edit-2.jpg").exists()
+
+
+def test_export_dialog_for_many(app, win, tmp_path):
+    from phosphor_photo.ui.dialogs import ExportDialog
+
+    d = ExportDialog(win, str(tmp_path / "exports"), count=3)
+    d.fmt.setCurrentIndex(1)
+    assert d.destination() == str(tmp_path / "exports")  # no file suffix on a folder
+    assert d.options().metadata in ("no_gps", "none")

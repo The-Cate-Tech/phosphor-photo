@@ -4,7 +4,7 @@
 
 Order matters, and it is fixed so the same sliders always mean the same thing:
 
-  geometry (S35 crop, desqueeze, rotate, flip) -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
+  geometry (S35 crop, desqueeze, rotate, flip, straighten, crop) -> input space (V-Log -> linear Rec.709) -> exposure, white balance (scene-linear light)
            -> encode to sRGB (everything below works on display values)
            -> noise reduction -> blacks/whites -> highlights/shadows -> contrast
            -> tone curve -> HSL -> vibrance/saturation -> lift/gamma/gain wheels
@@ -103,10 +103,36 @@ def anamorphic_size(w: int, h: int, st: EditState) -> tuple[int, int]:
     return _desqueezed(w, h, st, vertical)
 
 
+def straightened_size(w: int, h: int, angle: float) -> tuple[int, int]:
+    """Turning a picture leaves empty corners. This is the size of the biggest upright frame of
+    the same shape that has none."""
+    if not angle:
+        return w, h
+    c, s = np.cos(np.radians(abs(angle))), np.sin(np.radians(abs(angle)))
+    k = min(w / (w * c + h * s), h / (w * s + h * c))
+    return max(int(w * k), 1), max(int(h * k), 1)
+
+
+def crop_box(w: int, h: int, crop: list) -> tuple[int, int, int, int]:
+    """The crop in whole pixels of a w x h picture: x, y, width, height."""
+    x0 = min(int(round(crop[0] * w)), w - 1)
+    y0 = min(int(round(crop[1] * h)), h - 1)
+    x1 = min(max(int(round((crop[0] + crop[2]) * w)), x0 + 1), w)
+    y1 = min(max(int(round((crop[1] + crop[3]) * h)), y0 + 1), h)
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def uncropped_size(w: int, h: int, st: EditState) -> tuple[int, int]:
+    """Width and height of everything but the crop, for a source of w x h."""
+    w, h = anamorphic_size(w, h, st)
+    if st.rotate % 2:
+        w, h = h, w
+    return straightened_size(w, h, st.angle)
+
+
 def geometry_size(w: int, h: int, st: EditState) -> tuple[int, int]:
     """Width and height of the finished picture for a source of w x h."""
-    w, h = anamorphic_size(w, h, st)
-    return (h, w) if st.rotate % 2 else (w, h)
+    return crop_box(*uncropped_size(w, h, st), st.crop)[2:]
 
 
 def apply_anamorphic(img: np.ndarray, st: EditState) -> np.ndarray:
@@ -134,7 +160,19 @@ def apply_geometry(img: np.ndarray, st: EditState) -> np.ndarray:
         img = img[:, ::-1]
     if st.flip_v:
         img = img[::-1, :]
-    return np.ascontiguousarray(img)
+    h, w = img.shape[:2]
+    sw, sh = straightened_size(w, h, st.angle)
+    x, y, cw, ch = crop_box(sw, sh, st.crop)
+    if not st.angle:
+        return np.ascontiguousarray(img[y : y + ch, x : x + cw])
+    # turn and crop in one step, so the picture is resampled once and only where it's kept.
+    # Maps each output pixel centre back to where it came from.
+    c, s = np.cos(np.radians(st.angle)), np.sin(np.radians(st.angle))
+    dx, dy = x + 0.5 - sw / 2, y + 0.5 - sh / 2
+    m = np.array([[c, s, c * dx + s * dy + w / 2 - 0.5], [-s, c, -s * dx + c * dy + h / 2 - 0.5]])
+    out = cv2.warpAffine(np.ascontiguousarray(img), m, (cw, ch), flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP,
+                         borderMode=cv2.BORDER_REPLICATE)  # fmt: skip
+    return np.maximum(out, 0.0)
 
 
 def wb_gains(temp: float, tint: float) -> np.ndarray:

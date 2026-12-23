@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "phosphor-photo"
-version = "0.1.2"
+version = "0.2.0"
 description = "A RAW and JPG editing and grading station (RW2, DNG, JPEG), with LUTs, curves and grading wheels"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -17,7 +17,6 @@ dependencies = [
     "rawpy>=0.21",
     "Pillow>=10",
     "PySide6-Essentials>=6.6",
-    "qtawesome>=1.3",  # carries the Phosphor icon font under the "ph." prefix
 ]
 
 [project.optional-dependencies]
@@ -30,7 +29,7 @@ phosphor-photo = "phosphor_photo.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-phosphor_photo = ["assets/*"]
+phosphor_photo = ["assets/*", "assets/icons/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

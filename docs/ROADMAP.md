@@ -3,15 +3,15 @@
 Roughly in order. Nothing here is promised, and no dates are given. Feature IDs (A1, C4...)
 are explained in [FEATURES.md](FEATURES.md).
 
-**Main targets: RPM and AppImage on Rocky Linux / RHEL 10 and Fedora.** The suite's other
-formats (Flatpak, .deb, Arch package, tarball) follow once those two are solid.
+**Main target: an RPM on Rocky Linux / RHEL 10, installed and updated from the Phosphor repository.** The suite's other
+formats (AppImage, Flatpak, .deb, Arch package, tarball) come on top of that, never instead.
 
 ## Released: 0.1.1 (2026-12-21)
 
 RW2 / DNG / JPEG / PNG / TIFF, light, colour, HSL, curve, grading wheels, `.cube` LUTs,
 V-Log input, detail, vignette, copy/paste looks, export, AppImage.
 
-## Next: 0.2, "Frame it, install it"
+## 0.2, "Frame it, install it" (built 2026-12-23)
 
 Small on purpose. It fixes the most obvious gaps and proves the packaging.
 
@@ -19,14 +19,14 @@ Small on purpose. It fixes the most obvious gaps and proves the packaging.
 |---|---|---|
 | Anamorphic desqueeze, full frame and S35 (L2) | The author's own lenses need it, and few photo tools offer it | **in 0.1.2**, needs checking on real anamorphic photos |
 | Side-panel fix: `+` buttons and reset icons were clipped | A visible bug in 0.1.1 | **in 0.1.2** |
-| Crop and straighten (E4) | The biggest missing basic | not started |
-| RPM for Rocky / RHEL 10 and Fedora (L5) | The main target should have the native package | not started, plan in [PACKAGING.md](PACKAGING.md) |
-| Strip-metadata option on export | Exports can carry GPS | not started |
-| Bug pass on a real desktop | Only headless tests have been thorough | not started |
+| Crop and straighten (E4) | The biggest missing basic | **done** |
+| Export many photos at once | Grading a shoot was possible, exporting it wasn't. Moved up from 0.3 | **done** |
+| RPM for Rocky / RHEL 10 and Fedora (L5) | The main target should have the native package | **done** for EL 10, see [PACKAGING.md](PACKAGING.md) |
+| Choose what camera data an export carries | Exports can carry GPS | **done**, location out by default |
+| Bug pass on a real desktop | Only headless tests have been thorough | **still open** |
 | Real-photo checks: V-Log, anamorphic | Both rest on maths and synthetic tests so far | needs sample files |
 
-**Done when:** the RPM installs on a clean Rocky 10 and Fedora with one `dnf` command, the
-AppImage runs on both, and a real V-Log and a real anamorphic photo have been checked.
+**Still open:** a real V-Log photo, a real anamorphic photo, and a pass on a real desktop by hand.
 
 ## Gate: the engine decision, before 0.3
 
@@ -38,7 +38,7 @@ mask work starts before this is settled**, because everything after it sits on t
 
 New engine, wide-gamut working space (V-Gamut stops clipping), Kelvin white balance and camera
 profiles (H1), lens corrections (H2), perspective (E4), soft-proofing (G1), ICC in every
-export, batch export, tetrahedral LUT interpolation, `.3dl` and HALD LUTs, more accurate demosaic.
+export, tetrahedral LUT interpolation, `.3dl` and HALD LUTs, more accurate demosaic.
 
 ## 0.4, "Local adjustments"
 

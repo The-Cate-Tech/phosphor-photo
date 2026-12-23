@@ -2,7 +2,7 @@
 
 A RAW and JPG editing and grading station for Linux, in the Phosphor family.
 
-![Phosphor Photo](docs/screenshot.png)
+![Phosphor Photo](docs/images/main.png)
 
 Open a Lumix **RW2**, a **DNG** or a **JPEG**, grade it with sliders, curves, colour wheels
 and **.cube LUTs**, and export. Your originals are never touched: every edit is saved next
@@ -11,7 +11,7 @@ to the photo as a small `.phph` file.
 It exists because RW2 (Panasonic Lumix) support is thin outside Windows. RAW decoding is
 LibRaw's, and the editing is Phosphor Photo's own.
 
-> **Status: 0.1.2, early.** It runs and it's tested (see
+> **Status: 0.2.0, early.** It runs and it's tested (see
 > [docs/TESTING.md](docs/TESTING.md)), but it's young. Read "What it doesn't do yet" below
 > before you trust it with an important job.
 
@@ -29,11 +29,11 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | **LUT** | **Add LUT…** opens a browser that searches a folder (and its subfolders) for `.cube` files, with a name filter and multi-select; pick one, set its strength. 1D and 3D |
 | **Detail** | sharpen, clarity, luminance and colour noise reduction |
 | **Vignette** | amount, midpoint, feather |
-| **Geometry** | rotate in 90° steps, flip |
+| **Geometry** | crop (free or fixed shapes), straighten by slider or by drawing a line, rotate in 90° steps, flip |
 | **Workflow** | folder filmstrip, before/after, clipping overlay (J), histogram, 100% zoom, undo/redo, copy a look and paste it onto many photos, save/apply look files |
-| **Export** | JPEG, 16-bit PNG, 16-bit TIFF; sRGB; optional resize; metadata copied if `exiftool` is installed |
+| **Export** | JPEG, 16-bit PNG, 16-bit TIFF; sRGB; optional resize; one photo or many at once. Camera data is copied if `exiftool` is installed, without your location unless you ask |
 
-![Grading tools](docs/screenshot-grade.png)
+![Cropping](docs/images/crop.png)
 
 ### Formats
 
@@ -43,21 +43,37 @@ LibRaw's, and the editing is Phosphor Photo's own.
 | JPEG, PNG, TIFF (8 and 16-bit) | tested |
 | CR2, CR3, NEF, ARW, RAF, ORF, PEF, SRW and other LibRaw formats | switched on, **not tested**. They should open, but nobody has checked the colours |
 
-## Download (AppImage)
+## Install on Rocky, RHEL or Alma 10
 
-Releases carry a single-file AppImage that bundles its own Python, Qt and libraries, so
-nothing needs installing:
+Add the Phosphor repository once:
+
+```bash
+sudo dnf install https://the-cate-tech.github.io/phosphor-packages/phosphor-repo.rpm
+```
+
+Then find **Phosphor Photo** in GNOME Software, or:
+
+```bash
+sudo dnf install phosphor-photo
+```
+
+It updates with the rest of the system. It brings its own Python, Qt, LibRaw and OpenCV, so it needs
+nothing from EPEL. To keep the camera's data in exports, add `perl-Image-ExifTool`, which *is* in EPEL.
+
+If you used `install.sh` before, run `bash install.sh --uninstall` first: that copy hides the RPM
+and never updates. Your edits and LUTs stay.
+
+## AppImage
+
+One file for other distributions, from the [Releases page](https://github.com/The-Cate-Tech/phosphor-photo/releases):
 
 ```bash
 chmod +x Phosphor-Photo-*-x86_64.AppImage
 ./Phosphor-Photo-*-x86_64.AppImage ~/Pictures
 ```
 
-Get it from the [Releases page](https://github.com/The-Cate-Tech/phosphor-photo/releases)
-and check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS`). It needs glibc 2.28 or newer
-(RHEL / Rocky 8+, Debian 10+, Ubuntu 18.10+) and, to start, FUSE 2 (`dnf install fuse-libs`,
-`apt install libfuse2`); without FUSE run it with `--appimage-extract-and-run`. The AppImage
-carries the Phosphor Photo icon; to get it into your menu, use a launcher such as AppImageLauncher.
+Check it with `sha256sum -c SHA256SUMS`. It is built on Rocky 10 and needs a system about as new
+(glibc 2.38 or newer: Rocky 10, Fedora 39, Debian 13, Ubuntu 24.04). It doesn't update itself.
 
 ## Install from source
 
@@ -75,10 +91,6 @@ phosphor-photo ~/Pictures/some-folder
 Needs Python 3.10 or newer. On Rocky / RHEL 10 and Fedora that is the system `python3`.
 Qt needs a few X/Wayland helper libraries; `install.sh` checks for them.
 
-An RPM for Rocky / RHEL 10 and Fedora is planned for the next release
-([docs/PACKAGING.md](docs/PACKAGING.md)). Rocky is the first target; if something's missing
-there, that's a bug worth reporting.
-
 `exiftool` (optional) lets exports keep the camera's EXIF: `sudo dnf install perl-Image-ExifTool`.
 
 ## Using it
@@ -89,7 +101,8 @@ while the picture has focus.
 | key | |
 |---|---|
 | `Ctrl+O` / `Ctrl+Shift+O` | open photo / folder |
-| `Ctrl+E` | export |
+| `Ctrl+E` / `Ctrl+Shift+E` | export / export the photos selected in the filmstrip |
+| `C` | crop: `Enter` keeps it, `Esc` puts it back |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | undo / redo |
 | `\` | before / after |
 | `J` | show clipped highlights (red) and crushed shadows (blue) |
@@ -125,7 +138,6 @@ Nothing is sent anywhere. There is no network code in Phosphor Photo.
 
 Be honest with yourself about these before a paid job:
 
-- **No crop or straighten yet.** Rotate/flip only.
 - **No local adjustments (masks, gradients, brushes).**
 - **Processing is on the CPU.** It's quick enough to be pleasant (about a second for
   everything-on at the default preview size on a modest 2-core test machine, much faster
@@ -133,9 +145,9 @@ Be honest with yourself about these before a paid job:
   See [docs/AI-MODELS.md](docs/AI-MODELS.md) for the design.
 - **Colour is "LibRaw's good default", not a camera profile.** There is no per-camera
   tuning, no lens correction, and white balance is relative (no Kelvin readout).
-- **RAW exports lose EXIF unless `exiftool` is installed.**
+- **Exports carry no camera data unless `exiftool` is installed.** On Rocky and RHEL 10 it is in EPEL.
 - Exports are sRGB only. No ICC profile is embedded in 16-bit PNG/TIFF.
-- No ratings, flags or catalog, and no batch export (copy/paste look covers the grading half).
+- No ratings, flags or catalog.
 - Linux first. Developed against Rocky 10.x; not tested on Windows or macOS.
 
 ## Where it's going
@@ -144,8 +156,7 @@ Be honest with yourself about these before a paid job:
 layers in one program, on your own machine, with the masks and settings still live at the end.
 None of that is built yet.
 
-**Next release, 0.2:** anamorphic desqueeze for full-frame and S35 lenses, crop and straighten,
-an RPM, metadata stripping, and a bug pass.
+**Next, before 0.3:** the engine decision (see the [roadmap](docs/ROADMAP.md)).
 
 | read | for |
 |---|---|

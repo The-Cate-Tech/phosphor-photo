@@ -40,6 +40,16 @@ A 0.1.2 AppImage was also built and tested headless on a Debian-family machine o
 self-check, icon, and an RW2 opened, desqueezed and exported with its bundled Python. The release
 file still gets built and checked on Rocky.
 
+## 0.2.0 (2026-12-23)
+
+- All 196 tests pass on Rocky Linux 10.3 with the exact Python, Qt, LibRaw and OpenCV inside the RPM,
+  including a real Lumix S5IIX RW2.
+- Crop, straighten, turning and mirroring are compared pixel by pixel with the expected result. The
+  crop frame, the level line, batch export and undo are driven with a simulated mouse.
+- Export metadata was checked on the real RW2: location, place names, private notes, thumbnail.
+- **Not tested:** by hand on a real desktop, a photo from a real anamorphic lens, a real V-Log photo,
+  Fedora, RHEL itself, and KDE.
+
 ## How planned features will be tested
 
 - **New engine:** every operation compared with the current pipeline on the same files.
