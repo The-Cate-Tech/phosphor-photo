@@ -47,6 +47,9 @@ file still gets built and checked on Rocky.
 - Crop, straighten, turning and mirroring are compared pixel by pixel with the expected result. The
   crop frame, the level line, batch export and undo are driven with a simulated mouse.
 - Export metadata was checked on the real RW2: location, place names, private notes, thumbnail.
+- The RPM passes `phosphor-packages audit` with nothing to fix. Installed on a clean Rocky 10.3 with only its
+  standard repositories, it verified, passed its self-check and opened the RW2 in an X11 window.
+- An AppImage with the RPM's contents passed its self-check on Ubuntu 24.04.
 - **Not tested:** by hand on a real desktop, a photo from a real anamorphic lens, a real V-Log photo,
   Fedora, RHEL itself, and KDE.
 
